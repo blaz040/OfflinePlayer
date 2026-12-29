@@ -3,12 +3,15 @@ package com.offlineplayer.ui.browse
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.offlineplayer.core.database.CredentialStore
+import com.offlineplayer.core.database.DownloadDao
+import com.offlineplayer.core.database.LocalMediaDao
 import com.offlineplayer.core.database.ServerDao
 import com.offlineplayer.core.database.SyncPolicyDao
 import com.offlineplayer.core.model.CatalogEpisode
 import com.offlineplayer.core.model.CatalogMovie
 import com.offlineplayer.core.model.CatalogSeason
 import com.offlineplayer.core.model.CatalogSnapshot
+import com.offlineplayer.core.model.DownloadStatus
 import com.offlineplayer.core.model.ServerConfig
 import com.offlineplayer.core.model.SyncPolicy
 import com.offlineplayer.core.protocols.MediaSourceFactory
@@ -17,10 +20,18 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+sealed interface MediaSyncBadge {
+    data object Offline : MediaSyncBadge
+    data object Queued : MediaSyncBadge
+    data class Downloading(val percent: Int) : MediaSyncBadge
+    data object Failed : MediaSyncBadge
+}
 
 @HiltViewModel
 class BrowseViewModel @Inject constructor(
@@ -28,11 +39,35 @@ class BrowseViewModel @Inject constructor(
     private val credentialStore: CredentialStore,
     private val syncPolicyDao: SyncPolicyDao,
     private val downloadQueueManager: DownloadQueueManager,
+    localMediaDao: LocalMediaDao,
+    downloadDao: DownloadDao,
 ) : ViewModel() {
 
     val servers: StateFlow<List<ServerConfig>> = serverDao.observeAll()
         .map { list -> list.map { it.toModel() } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val syncBadges: StateFlow<Map<String, MediaSyncBadge>> = combine(
+        localMediaDao.observeAll(),
+        downloadDao.observeAll(),
+    ) { locals, tasks ->
+        val map = mutableMapOf<String, MediaSyncBadge>()
+        for (task in tasks) {
+            when (runCatching { DownloadStatus.valueOf(task.status) }.getOrNull()) {
+                DownloadStatus.QUEUED, DownloadStatus.PAUSED -> map[task.mediaKey] = MediaSyncBadge.Queued
+                DownloadStatus.DOWNLOADING -> {
+                    val pct = if (task.totalBytes > 0L) ((task.downloadedBytes * 100L) / task.totalBytes).toInt().coerceIn(0, 100) else 0
+                    map[task.mediaKey] = MediaSyncBadge.Downloading(pct)
+                }
+                DownloadStatus.FAILED -> map[task.mediaKey] = MediaSyncBadge.Failed
+                else -> Unit
+            }
+        }
+        for (local in locals) {
+            map[local.mediaKey] = MediaSyncBadge.Offline
+        }
+        map
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val selectedServerId = MutableStateFlow<String?>(null)
     val catalog = MutableStateFlow<CatalogSnapshot?>(null)

@@ -16,6 +16,8 @@ class MediaCatalogParserTest {
             RemoteEntry("/Shows/Severance/Season 01/Severance.S01E01.Good.News.mkv", "Severance.S01E01.Good.News.mkv", false, 1_100_000L),
             RemoteEntry("/Shows/Severance/Season 01/Severance.S01E01.Good.News.sl.srt", "Severance.S01E01.Good.News.sl.srt", false, 800L),
             RemoteEntry("/Shows/Severance/Season 02/Severance.2x01.Hello.Ms.Cobel.mkv", "Severance.2x01.Hello.Ms.Cobel.mkv", false, 1_300_000L),
+            RemoteEntry("/Shows/Severance/Season 00/Severance.S00E01.Pilot.Special.mkv", "Severance.S00E01.Pilot.Special.mkv", false, 500_000L),
+            RemoteEntry("/Shows/Severance/Season 00/Severance.S00E01.Pilot.Special.en.ass", "Severance.S00E01.Pilot.Special.en.ass", false, 700L),
             RemoteEntry("/Shows/Severance/poster.jpg", "poster.jpg", false, 40_000L),
         )
 
@@ -31,13 +33,15 @@ class MediaCatalogParserTest {
         assertEquals(1, catalog.series.size)
         val series = catalog.series.first()
         assertEquals("Severance", series.title)
-        assertEquals(2, series.seasons.size)
-        assertEquals(listOf(1, 2), series.seasons[0].episodes.map { it.episodeNumber })
-        assertEquals("Good News", series.seasons[0].episodes[0].title)
-        assertEquals(1, series.seasons[0].episodes[0].sidecars.size)
-        assertEquals("sl", series.seasons[0].episodes[0].sidecars.first().language)
-        assertEquals(2, series.seasons[1].seasonNumber)
-        assertEquals(1, series.seasons[1].episodes.first().episodeNumber)
+        assertEquals(3, series.seasons.size)
+        assertEquals("Specials", series.seasons[0].title)
+        assertEquals("ass", series.seasons[0].episodes.first().sidecars.first().format)
+        assertEquals(listOf(1, 2), series.seasons[1].episodes.map { it.episodeNumber })
+        assertEquals("Good News", series.seasons[1].episodes[0].title)
+        assertEquals(1, series.seasons[1].episodes[0].sidecars.size)
+        assertEquals("sl", series.seasons[1].episodes[0].sidecars.first().language)
+        assertEquals(2, series.seasons[2].seasonNumber)
+        assertEquals(1, series.seasons[2].episodes.first().episodeNumber)
     }
 
     @Test

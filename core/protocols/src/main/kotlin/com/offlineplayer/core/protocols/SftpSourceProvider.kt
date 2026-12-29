@@ -27,6 +27,7 @@ class SftpSourceProvider(
     private val logger = LoggerFactory.getLogger(SftpSourceProvider::class.java)
 
     private fun openSsh(): SSHClient {
+        CryptoProviderSetup.ensureBouncyCastle()
         val ssh = SSHClient()
         ssh.connectTimeout = CONNECT_TIMEOUT_MS
         ssh.timeout = READ_TIMEOUT_MS

@@ -42,7 +42,7 @@ class JellyfinSourceProviderTest {
     }
 
     @Test
-    fun fetchesMoviesAndSeriesSeasonsFromRestApi() = runTest {
+    fun fetchesMoviesSeriesSeasonsAndExternalSubtitlesFromRestApi() = runTest {
         server.enqueue(
             MockResponse().setBody(
                 """
@@ -52,9 +52,20 @@ class JellyfinSourceProviderTest {
                       "Id": "mov-1",
                       "Name": "Arrival",
                       "Type": "Movie",
+                      "Path": "/media/Movies/Arrival (2016)/Arrival.2016.mkv",
                       "ProductionYear": 2016,
                       "Overview": "Linguist meets aliens.",
-                      "MediaSources": [{"Size": 2500000}]
+                      "MediaSources": [{
+                        "Id": "src-1",
+                        "Size": 2500000,
+                        "MediaStreams": [{
+                          "Type": "Subtitle",
+                          "Index": 2,
+                          "Codec": "subrip",
+                          "Language": "sl",
+                          "IsExternal": true
+                        }]
+                      }]
                     },
                     {
                       "Id": "ser-1",
@@ -80,9 +91,10 @@ class JellyfinSourceProviderTest {
                     {
                       "Id": "ep-1",
                       "Name": "Kassa",
+                      "Path": "/media/Shows/Andor/Season 01/Andor.S01E01.mkv",
                       "IndexNumber": 1,
                       "ParentIndexNumber": 1,
-                      "MediaSources": [{"Size": 900000}]
+                      "MediaSources": [{"Id": "ep-src-1", "Size": 900000}]
                     }
                   ]
                 }
@@ -92,8 +104,14 @@ class JellyfinSourceProviderTest {
 
         val catalog = provider.fetchCatalog()
         assertEquals(1, catalog.movies.size)
-        assertEquals("Arrival", catalog.movies.first().title)
-        assertEquals(2500000L, catalog.movies.first().sizeBytes)
+        val movie = catalog.movies.first()
+        assertEquals("Arrival", movie.title)
+        assertEquals("Arrival.2016.mkv", movie.fileNameHint)
+        assertEquals(2500000L, movie.sizeBytes)
+        assertEquals(1, movie.sidecars.size)
+        assertEquals("/Videos/mov-1/src-1/Subtitles/2/Stream.srt", movie.sidecars.first().remotePath)
+        assertEquals("sl", movie.sidecars.first().language)
+
         assertEquals(1, catalog.series.size)
         assertEquals("Andor", catalog.series.first().title)
         assertEquals("Kassa", catalog.series.first().seasons.first().episodes.first().title)
@@ -114,5 +132,20 @@ class JellyfinSourceProviderTest {
         val req = server.takeRequest()
         assertEquals("/Items/mov-1/Download", req.path)
         assertEquals("bytes=1024-", req.getHeader("Range"))
+    }
+
+    @Test
+    fun downloadsExternalSubtitleStreamAndMarksPlayed() = runTest {
+        server.enqueue(MockResponse().setResponseCode(200).setBody("SUBCONTENT"))
+        provider.openStreamFromOffset("/Videos/mov-1/src-1/Subtitles/2/Stream.srt", 0L).use { stream ->
+            assertEquals("SUBCONTENT", stream.inputStream.bufferedReader().readText())
+        }
+        assertEquals("/Videos/mov-1/src-1/Subtitles/2/Stream.srt", server.takeRequest().path)
+
+        server.enqueue(MockResponse().setResponseCode(200))
+        assertTrue(provider.markPlayed("mov-1"))
+        val playedReq = server.takeRequest()
+        assertEquals("POST", playedReq.method)
+        assertEquals("/Users/user-123/PlayedItems/mov-1", playedReq.path)
     }
 }

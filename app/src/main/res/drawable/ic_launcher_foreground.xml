@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Play triangle -->
+    <path
+        android:fillColor="#80CBC4"
+        android:pathData="M42,32 L74,50 L42,68 Z" />
+    <!-- Offline download bar & downward tick -->
+    <path
+        android:fillColor="#ECEFF1"
+        android:pathData="M34,74 L74,74 L74,78 L34,78 Z" />
+    <path
+        android:fillColor="#90CAF9"
+        android:pathData="M52,58 L56,58 L56,67 L61,67 L54,73 L47,67 L52,67 Z" />
+</vector>

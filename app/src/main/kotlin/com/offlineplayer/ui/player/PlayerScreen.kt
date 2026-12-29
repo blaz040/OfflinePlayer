@@ -1,5 +1,11 @@
 package com.offlineplayer.ui.player
 
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
+import android.util.Rational
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
@@ -36,7 +43,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
@@ -51,7 +64,9 @@ fun PlayerScreen(
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
     val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val media by viewModel.media.collectAsState()
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
@@ -83,22 +98,46 @@ fun PlayerScreen(
         }
     }
 
-    DisposableEffect(exoPlayer) {
-        val listener = object : Player.Listener {
+    DisposableEffect(exoPlayer, lifecycleOwner, activity) {
+        val window = activity?.window
+        val insetsController = window?.let { WindowCompat.getInsetsController(it, view) }
+        insetsController?.let {
+            it.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            it.hide(WindowInsetsCompat.Type.systemBars())
+        }
+
+        val playerListener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 view.keepScreenOn = isPlaying
             }
         }
-        exoPlayer.addListener(listener)
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity?.isInPictureInPictureMode == true
+                if (!inPip) {
+                    exoPlayer.pause()
+                    if (exoPlayer.duration > 0L) {
+                        viewModel.saveProgress(mediaKey, exoPlayer.currentPosition, exoPlayer.duration)
+                    }
+                }
+            }
+        }
+
+        exoPlayer.addListener(playerListener)
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
         onDispose {
             view.keepScreenOn = false
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
             if (exoPlayer.duration > 0L) {
                 viewModel.saveProgress(mediaKey, exoPlayer.currentPosition, exoPlayer.duration)
             }
-            exoPlayer.removeListener(listener)
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            exoPlayer.removeListener(playerListener)
             exoPlayer.release()
         }
     }
+
+    val isInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity?.isInPictureInPictureMode == true
 
     Box(
         modifier = Modifier
@@ -109,36 +148,49 @@ fun PlayerScreen(
             factory = { ctx ->
                 PlayerView(ctx).apply {
                     player = exoPlayer
-                    useController = true
+                    useController = !isInPip
                 }
             },
+            update = { pv -> pv.useController = !isInPip },
             modifier = Modifier.fillMaxSize(),
         )
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.TopCenter)
-                .background(Color.Black.copy(alpha = 0.55f))
-                .padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
-            }
-            Text(
-                media?.title ?: "Loading...",
-                color = Color.White,
-                modifier = Modifier.weight(1f),
-            )
-            IconButton(onClick = { showSpeedDialog = true }) {
-                Icon(Icons.Default.Speed, contentDescription = "Speed", tint = Color.White)
-            }
-            IconButton(onClick = { showAudioDialog = true }) {
-                Icon(Icons.Default.Audiotrack, contentDescription = "Audio track", tint = Color.White)
-            }
-            IconButton(onClick = { showSubtitleDialog = true }) {
-                Icon(Icons.Default.Subtitles, contentDescription = "Subtitles", tint = Color.White)
+        if (!isInPip) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .background(Color.Black.copy(alpha = 0.55f))
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                }
+                Text(
+                    media?.title ?: "Loading...",
+                    color = Color.White,
+                    modifier = Modifier.weight(1f),
+                )
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
+                    IconButton(onClick = {
+                        val params = PictureInPictureParams.Builder()
+                            .setAspectRatio(Rational(16, 9))
+                            .build()
+                        runCatching { activity.enterPictureInPictureMode(params) }
+                    }) {
+                        Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Picture in picture", tint = Color.White)
+                    }
+                }
+                IconButton(onClick = { showSpeedDialog = true }) {
+                    Icon(Icons.Default.Speed, contentDescription = "Speed", tint = Color.White)
+                }
+                IconButton(onClick = { showAudioDialog = true }) {
+                    Icon(Icons.Default.Audiotrack, contentDescription = "Audio track", tint = Color.White)
+                }
+                IconButton(onClick = { showSubtitleDialog = true }) {
+                    Icon(Icons.Default.Subtitles, contentDescription = "Subtitles", tint = Color.White)
+                }
             }
         }
     }
@@ -241,4 +293,10 @@ fun PlayerScreen(
             confirmButton = { TextButton(onClick = { showSpeedDialog = false }) { Text("Close") } },
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

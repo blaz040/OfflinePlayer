@@ -14,6 +14,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -22,14 +25,21 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.offlineplayer.core.model.LocalMediaItem
+import com.offlineplayer.core.model.MediaType
 import com.offlineplayer.ui.common.formatBytes
 import com.offlineplayer.ui.common.formatDuration
 
@@ -41,6 +51,8 @@ fun LibraryScreen(
 ) {
     val items by viewModel.items.collectAsState()
     val totalUsed = items.sumOf { it.sizeBytes }
+    var searchQuery by remember { mutableStateOf("") }
+    val expandedSeries = remember { mutableStateMapOf<String, Boolean>() }
 
     Column(
         modifier = Modifier
@@ -53,7 +65,7 @@ fun LibraryScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         if (items.isEmpty()) {
             Text(
@@ -65,49 +77,159 @@ fun LibraryScreen(
             return
         }
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            placeholder = { Text("Search offline library...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(10.dp))
+
+        val trimmed = searchQuery.trim().lowercase()
+        val filtered = items.filter {
+            trimmed.isEmpty() ||
+                it.title.lowercase().contains(trimmed) ||
+                it.seriesTitle.orEmpty().lowercase().contains(trimmed)
+        }
+        val continueWatching = filtered.filter { it.positionMs > 0L && !it.watched }
+        val movies = filtered.filter { it.mediaType == MediaType.MOVIE }.sortedBy { it.title.lowercase() }
+        val seriesMap = filtered
+            .filter { it.mediaType == MediaType.EPISODE }
+            .groupBy { it.seriesTitle ?: "Series" }
+            .toSortedMap(String.CASE_INSENSITIVE_ORDER)
+
         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(items, key = { it.mediaKey }) { item ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPlayMedia(item.mediaKey) },
-                ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(item.title, style = MaterialTheme.typography.titleMedium)
-                                val meta = buildString {
-                                    append(formatBytes(item.sizeBytes))
-                                    if (item.positionMs > 0L && !item.watched) {
-                                        append(" · Resume ${formatDuration(item.positionMs)}")
+            if (continueWatching.isNotEmpty() && trimmed.isEmpty()) {
+                item {
+                    Text("Continue Watching", style = MaterialTheme.typography.titleMedium)
+                }
+                items(continueWatching, key = { "cw:${it.mediaKey}" }) { item ->
+                    LocalMediaCard(
+                        item = item,
+                        onPlay = { onPlayMedia(item.mediaKey) },
+                        onToggleWatched = { viewModel.toggleWatched(item) },
+                        onDelete = { viewModel.deleteLocal(item.mediaKey) },
+                    )
+                }
+            }
+
+            if (movies.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Movies (${movies.size})", style = MaterialTheme.typography.titleMedium)
+                }
+                items(movies, key = { it.mediaKey }) { movie ->
+                    LocalMediaCard(
+                        item = movie,
+                        onPlay = { onPlayMedia(movie.mediaKey) },
+                        onToggleWatched = { viewModel.toggleWatched(movie) },
+                        onDelete = { viewModel.deleteLocal(movie.mediaKey) },
+                    )
+                }
+            }
+
+            if (seriesMap.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Series (${seriesMap.size})", style = MaterialTheme.typography.titleMedium)
+                }
+                seriesMap.forEach { (seriesName, episodes) ->
+                    item(key = "series:$seriesName") {
+                        val isExpanded = expandedSeries[seriesName] == true || trimmed.isNotEmpty()
+                        val sortedEps = episodes.sortedWith(
+                            compareBy({ it.seasonNumber ?: 0 }, { it.episodeNumber ?: 0 })
+                        )
+                        val totalSeriesBytes = sortedEps.sumOf { it.sizeBytes }
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { expandedSeries[seriesName] = !isExpanded },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(seriesName, style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            "${sortedEps.size} ep · ${formatBytes(totalSeriesBytes)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
                                     }
-                                    if (item.watched) append(" · Watched")
+                                    Icon(
+                                        if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                        contentDescription = null,
+                                    )
                                 }
-                                Text(
-                                    meta,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
+                                if (isExpanded) {
+                                    sortedEps.forEach { ep ->
+                                        LocalMediaCard(
+                                            item = ep,
+                                            onPlay = { onPlayMedia(ep.mediaKey) },
+                                            onToggleWatched = { viewModel.toggleWatched(ep) },
+                                            onDelete = { viewModel.deleteLocal(ep.mediaKey) },
+                                        )
+                                    }
+                                }
                             }
-                            IconButton(onClick = { viewModel.toggleWatched(item) }) {
-                                Icon(
-                                    if (item.watched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
-                                    contentDescription = "Toggle watched",
-                                )
-                            }
-                            IconButton(onClick = { viewModel.deleteLocal(item.mediaKey) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete local file")
-                            }
-                        }
-                        if (item.watchProgressFraction > 0f) {
-                            LinearProgressIndicator(
-                                progress = { item.watchProgressFraction },
-                                modifier = Modifier.fillMaxWidth(),
-                            )
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalMediaCard(
+    item: LocalMediaItem,
+    onPlay: () -> Unit,
+    onToggleWatched: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onPlay() },
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(item.title, style = MaterialTheme.typography.titleSmall)
+                    val meta = buildString {
+                        append(formatBytes(item.sizeBytes))
+                        if (item.positionMs > 0L && !item.watched) {
+                            append(" · Resume ${formatDuration(item.positionMs)}")
+                        }
+                        if (item.watched) append(" · Watched")
+                    }
+                    Text(
+                        meta,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IconButton(onClick = onToggleWatched) {
+                    Icon(
+                        if (item.watched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                        contentDescription = "Toggle watched",
+                    )
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.Delete, contentDescription = "Delete local file")
+                }
+            }
+            if (item.watchProgressFraction > 0f) {
+                LinearProgressIndicator(
+                    progress = { item.watchProgressFraction },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

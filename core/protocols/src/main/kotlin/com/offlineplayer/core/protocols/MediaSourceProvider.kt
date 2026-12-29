@@ -30,6 +30,8 @@ interface MediaSourceProvider : Closeable {
 
     suspend fun openStreamFromOffset(path: String, offsetBytes: Long = 0L): RemoteStream
 
+    suspend fun markPlayed(itemId: String): Boolean = false
+
     suspend fun fetchCatalog(maxDepth: Int = 5): CatalogSnapshot {
         val allFiles = mutableListOf<RemoteEntry>()
         val nfoByDir = mutableMapOf<String, String>()

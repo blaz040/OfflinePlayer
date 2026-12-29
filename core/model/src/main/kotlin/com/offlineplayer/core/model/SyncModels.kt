@@ -26,6 +26,7 @@ data class DownloadTask(
     val overview: String? = null,
     val remotePath: String,
     val remoteItemId: String? = null,
+    val fileNameHint: String? = null,
     val totalBytes: Long = -1L,
     val downloadedBytes: Long = 0L,
     val remoteEtag: String? = null,

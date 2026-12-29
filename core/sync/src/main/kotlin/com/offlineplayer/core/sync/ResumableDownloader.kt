@@ -19,17 +19,20 @@ data class DownloadOutcome(
 )
 
 @Singleton
-class ResumableDownloader @Inject constructor(
-    private val storagePaths: StoragePaths,
+class ResumableDownloader(
+    private val freeSpaceProvider: () -> Long,
 ) {
+    @Inject
+    constructor(storagePaths: StoragePaths) : this(freeSpaceProvider = { storagePaths.availableBytes() })
+
     suspend fun download(
         provider: MediaSourceProvider,
         task: DownloadTask,
         minFreeSpaceMb: Long,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): DownloadOutcome = withContext(Dispatchers.IO) {
-        val minReserveBytes = minFreeSpaceMb.coerceAtLeast(128L) * 1024L * 1024L
-        if (storagePaths.availableBytes() < minReserveBytes) {
+        val minReserveBytes = minFreeSpaceMb.coerceAtLeast(0L) * 1024L * 1024L
+        if (freeSpaceProvider() < minReserveBytes) {
             throw IOException("Low storage: less than $minFreeSpaceMb MB free")
         }
 

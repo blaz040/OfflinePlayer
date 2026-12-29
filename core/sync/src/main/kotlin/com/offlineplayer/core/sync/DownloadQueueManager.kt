@@ -33,7 +33,7 @@ class DownloadQueueManager @Inject constructor(
     ) = withContext(Dispatchers.IO) {
         if (downloadDao.getActiveByMediaKey(movie.mediaKey) != null) return@withContext
         val taskId = UUID.randomUUID().toString()
-        val finalFile = storagePaths.targetFileFor(serverId, movie.mediaKey, movie.remotePath)
+        val finalFile = storagePaths.targetFileFor(serverId, movie.mediaKey, movie.remotePath, movie.fileNameHint)
         val partFile = storagePaths.partFileFor(taskId)
         val task = DownloadTask(
             id = taskId,
@@ -45,6 +45,7 @@ class DownloadQueueManager @Inject constructor(
             overview = movie.overview,
             remotePath = movie.remotePath,
             remoteItemId = movie.remoteItemId,
+            fileNameHint = movie.fileNameHint,
             totalBytes = movie.sizeBytes,
             remoteEtag = movie.etag,
             remoteModifiedEpochMs = movie.lastModifiedEpochMs,
@@ -95,7 +96,7 @@ class DownloadQueueManager @Inject constructor(
         ep: CatalogEpisode,
     ): DownloadTask {
         val taskId = UUID.randomUUID().toString()
-        val finalFile = storagePaths.targetFileFor(serverId, ep.mediaKey, ep.remotePath)
+        val finalFile = storagePaths.targetFileFor(serverId, ep.mediaKey, ep.remotePath, ep.fileNameHint)
         val partFile = storagePaths.partFileFor(taskId)
         val code = "S%02dE%02d".format(ep.seasonNumber, ep.episodeNumber)
         return DownloadTask(
@@ -111,6 +112,7 @@ class DownloadQueueManager @Inject constructor(
             overview = ep.overview,
             remotePath = ep.remotePath,
             remoteItemId = ep.remoteItemId,
+            fileNameHint = ep.fileNameHint,
             totalBytes = ep.sizeBytes,
             remoteEtag = ep.etag,
             remoteModifiedEpochMs = ep.lastModifiedEpochMs,

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -53,12 +54,12 @@ fun ServersScreen(viewModel: ServersViewModel = hiltViewModel()) {
     val servers by viewModel.servers.collectAsState()
     val testMessage by viewModel.testMessage.collectAsState()
     val testingId by viewModel.testingServerId.collectAsState()
-    var showDialog by remember { mutableStateOf(false) }
+    var editingForm by remember { mutableStateOf<ServerFormState?>(null) }
 
     Scaffold(
         containerColor = Color.Black,
         floatingActionButton = {
-            FloatingActionButton(onClick = { showDialog = true }) {
+            FloatingActionButton(onClick = { editingForm = ServerFormState() }) {
                 Icon(Icons.Default.Add, contentDescription = "Add server")
             }
         },
@@ -106,6 +107,21 @@ fun ServersScreen(viewModel: ServersViewModel = hiltViewModel()) {
                             server = server,
                             testing = testingId == server.id,
                             onTest = { viewModel.testConnection(server) },
+                            onEdit = {
+                                editingForm = ServerFormState(
+                                    id = server.id,
+                                    name = server.name,
+                                    protocol = server.protocol,
+                                    host = server.host,
+                                    port = server.port.toString(),
+                                    basePath = server.basePath,
+                                    username = server.username,
+                                    useTls = server.useTls,
+                                    hostKeyFingerprint = server.hostKeyFingerprint.orEmpty(),
+                                    credentialRef = server.credentialRef,
+                                    jellyfinUserId = server.jellyfinUserId,
+                                )
+                            },
                             onDelete = { viewModel.deleteServer(server) },
                         )
                     }
@@ -114,12 +130,13 @@ fun ServersScreen(viewModel: ServersViewModel = hiltViewModel()) {
         }
     }
 
-    if (showDialog) {
-        AddServerDialog(
-            onDismiss = { showDialog = false },
+    editingForm?.let { initial ->
+        ServerEditorDialog(
+            initial = initial,
+            onDismiss = { editingForm = null },
             onSave = { form ->
                 viewModel.saveServer(form)
-                showDialog = false
+                editingForm = null
             },
         )
     }
@@ -130,6 +147,7 @@ private fun ServerCard(
     server: ServerConfig,
     testing: Boolean,
     onTest: () -> Unit,
+    onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Card(
@@ -157,6 +175,9 @@ private fun ServerCard(
                     Icon(Icons.Default.NetworkCheck, contentDescription = "Test connection")
                 }
             }
+            IconButton(onClick = onEdit) {
+                Icon(Icons.Default.Edit, contentDescription = "Edit server")
+            }
             IconButton(onClick = onDelete) {
                 Icon(Icons.Default.Delete, contentDescription = "Delete server")
             }
@@ -165,15 +186,22 @@ private fun ServerCard(
 }
 
 @Composable
-private fun AddServerDialog(
+private fun ServerEditorDialog(
+    initial: ServerFormState,
     onDismiss: () -> Unit,
     onSave: (ServerFormState) -> Unit,
 ) {
-    var form by remember { mutableStateOf(ServerFormState()) }
+    var form by remember(initial) { mutableStateOf(initial) }
+    val isEditing = initial.id != null
+    val pathHint = when (form.protocol) {
+        ProtocolType.WEBDAV -> "/remote.php/dav/files/user"
+        ProtocolType.JELLYFIN -> "/"
+        else -> "/media"
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add Server") },
+        title = { Text(if (isEditing) "Edit Server" else "Add Server") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -221,6 +249,7 @@ private fun AddServerDialog(
                         value = form.basePath,
                         onValueChange = { form = form.copy(basePath = it) },
                         label = { Text("Root Path") },
+                        placeholder = { Text(pathHint) },
                         singleLine = true,
                         modifier = Modifier.weight(2f),
                     )
@@ -235,7 +264,7 @@ private fun AddServerDialog(
                 OutlinedTextField(
                     value = form.password,
                     onValueChange = { form = form.copy(password = it) },
-                    label = { Text("Password") },
+                    label = { Text(if (isEditing) "Password (blank keeps current)" else "Password") },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

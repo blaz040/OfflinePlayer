@@ -16,6 +16,7 @@ import com.offlineplayer.core.database.PlaybackDao
 import com.offlineplayer.core.database.ServerDao
 import com.offlineplayer.core.database.SyncPolicyDao
 import com.offlineplayer.core.model.DownloadStatus
+import com.offlineplayer.core.model.ProtocolType
 import com.offlineplayer.core.model.SyncPolicy
 import com.offlineplayer.core.protocols.MediaSourceFactory
 import dagger.assisted.Assisted
@@ -42,6 +43,7 @@ class SyncWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         val policy = syncPolicyDao.get()?.toModel() ?: SyncPolicy()
+        syncWatchedToJellyfin()
         if (policy.autoDeleteWatched) {
             cleanupWatched()
         }
@@ -100,6 +102,7 @@ class SyncWorker @AssistedInject constructor(
                         subtitlePathsJson = json.encodeToString(outcome.subtitleLocalPaths),
                         sizeBytes = outcome.totalBytes,
                         downloadedAtEpochMs = System.currentTimeMillis(),
+                        remoteItemId = task.remoteItemId,
                     )
                 )
                 downloadDao.updateStatus(task.id, DownloadStatus.COMPLETED.name)
@@ -115,6 +118,26 @@ class SyncWorker @AssistedInject constructor(
         }
 
         return if (shouldRetry) Result.retry() else Result.success()
+    }
+
+    private suspend fun syncWatchedToJellyfin() {
+        val unsynced = playbackDao.getUnsyncedWatched()
+        if (unsynced.isEmpty()) return
+        for (progress in unsynced) {
+            val local = localMediaDao.getByMediaKey(progress.mediaKey) ?: continue
+            val itemId = local.remoteItemId ?: continue
+            val serverEntity = serverDao.getById(local.serverId) ?: continue
+            val server = serverEntity.toModel()
+            if (server.protocol != ProtocolType.JELLYFIN) continue
+            val creds = credentialStore.get(server.credentialRef)
+            val provider = MediaSourceFactory.create(server, creds)
+            runCatching {
+                if (provider.markPlayed(itemId)) {
+                    playbackDao.markSyncedToServer(progress.mediaKey)
+                }
+            }
+            runCatching { provider.close() }
+        }
     }
 
     private suspend fun cleanupWatched() {

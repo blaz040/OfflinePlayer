@@ -24,15 +24,21 @@ class StoragePaths @Inject constructor(
         return dir
     }
 
-    fun targetFileFor(serverId: String, mediaKey: String, remotePath: String): File {
+    fun targetFileFor(
+        serverId: String,
+        mediaKey: String,
+        remotePath: String,
+        fileNameHint: String? = null,
+    ): File {
         val serverDir = File(mediaRootDir(), sanitizeSegment(serverId))
         if (!serverDir.exists()) serverDir.mkdirs()
-        val ext = remotePath.substringAfterLast('.', missingDelimiterValue = "mkv")
+        val sourceName = fileNameHint?.takeIf { it.isNotBlank() } ?: remotePath.substringAfterLast('/')
+        val ext = sourceName.substringAfterLast('.', missingDelimiterValue = "mkv")
             .lowercase()
             .filter { it.isLetterOrDigit() }
             .ifEmpty { "mkv" }
         val hash = Integer.toHexString(mediaKey.hashCode())
-        val baseName = remotePath.substringAfterLast('/').substringBeforeLast('.')
+        val baseName = sourceName.substringBeforeLast('.')
         val safeBase = sanitizeSegment(baseName).take(64).ifEmpty { "media" }
         return File(serverDir, "${safeBase}_$hash.$ext")
     }

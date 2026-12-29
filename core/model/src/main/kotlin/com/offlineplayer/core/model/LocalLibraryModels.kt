@@ -19,6 +19,7 @@ data class LocalMediaItem(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val watched: Boolean = false,
+    val remoteItemId: String? = null,
 ) {
     val watchProgressFraction: Float
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f

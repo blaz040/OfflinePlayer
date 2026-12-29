@@ -74,6 +74,7 @@ data class DownloadTaskEntity(
     val overview: String?,
     val remotePath: String,
     val remoteItemId: String?,
+    val fileNameHint: String? = null,
     val totalBytes: Long,
     val downloadedBytes: Long,
     val remoteEtag: String?,
@@ -104,6 +105,7 @@ data class DownloadTaskEntity(
             overview = overview,
             remotePath = remotePath,
             remoteItemId = remoteItemId,
+            fileNameHint = fileNameHint,
             totalBytes = totalBytes,
             downloadedBytes = downloadedBytes,
             remoteEtag = remoteEtag,
@@ -133,6 +135,7 @@ data class DownloadTaskEntity(
             overview = model.overview,
             remotePath = model.remotePath,
             remoteItemId = model.remoteItemId,
+            fileNameHint = model.fileNameHint,
             totalBytes = model.totalBytes,
             downloadedBytes = model.downloadedBytes,
             remoteEtag = model.remoteEtag,
@@ -204,6 +207,7 @@ data class LocalMediaEntity(
     val subtitlePathsJson: String,
     val sizeBytes: Long,
     val downloadedAtEpochMs: Long,
+    val remoteItemId: String? = null,
 ) {
     fun toModel(progress: PlaybackProgressEntity?): LocalMediaItem {
         val subs = runCatching {
@@ -225,6 +229,7 @@ data class LocalMediaEntity(
             positionMs = progress?.positionMs ?: 0L,
             durationMs = progress?.durationMs ?: 0L,
             watched = progress?.watched ?: false,
+            remoteItemId = remoteItemId,
         )
     }
 }
@@ -236,4 +241,5 @@ data class PlaybackProgressEntity(
     val durationMs: Long,
     val watched: Boolean,
     val updatedAtEpochMs: Long,
+    val syncedToServer: Boolean = false,
 )

@@ -9,6 +9,7 @@ import com.offlineplayer.core.model.ConnectionTestResult
 import com.offlineplayer.core.model.RemoteEntry
 import com.offlineplayer.core.model.ServerConfig
 import com.offlineplayer.core.model.ServerCredentials
+import com.offlineplayer.core.model.SubtitleSidecar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -140,7 +141,12 @@ class JellyfinSourceProvider(
         for (item in itemsResp.items) {
             when (item.type) {
                 "Movie" -> {
-                    val size = item.mediaSources.firstOrNull()?.size ?: -1L
+                    val primarySource = item.mediaSources.firstOrNull()
+                    val size = primarySource?.size ?: -1L
+                    val fileNameHint = item.path?.replace('\\', '/')?.substringAfterLast('/')
+                        ?.takeIf { it.isNotBlank() }
+                        ?: "${item.name}.mkv"
+                    val sidecars = extractExternalSubtitles(item.id, primarySource)
                     movies.add(
                         CatalogMovie(
                             mediaKey = "jf:${item.id}",
@@ -149,7 +155,9 @@ class JellyfinSourceProvider(
                             overview = item.overview,
                             remotePath = item.id,
                             remoteItemId = item.id,
+                            fileNameHint = fileNameHint,
                             sizeBytes = size,
+                            sidecars = sidecars,
                         )
                     )
                 }
@@ -171,6 +179,10 @@ class JellyfinSourceProvider(
                             val eps = episodesBySeason[sNum].orEmpty()
                                 .sortedBy { it.indexNumber ?: 0 }
                                 .map { ep ->
+                                    val primarySource = ep.mediaSources.firstOrNull()
+                                    val epFileHint = ep.path?.replace('\\', '/')?.substringAfterLast('/')
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: "%s.S%02dE%02d.mkv".format(item.name, sNum, ep.indexNumber ?: 0)
                                     CatalogEpisode(
                                         mediaKey = "jf:${ep.id}",
                                         seriesTitle = item.name,
@@ -180,7 +192,9 @@ class JellyfinSourceProvider(
                                         overview = ep.overview,
                                         remotePath = ep.id,
                                         remoteItemId = ep.id,
-                                        sizeBytes = ep.mediaSources.firstOrNull()?.size ?: -1L,
+                                        fileNameHint = epFileHint,
+                                        sizeBytes = primarySource?.size ?: -1L,
+                                        sidecars = extractExternalSubtitles(ep.id, primarySource),
                                     )
                                 }
                             CatalogSeason(
@@ -265,19 +279,25 @@ class JellyfinSourceProvider(
     override suspend fun openStreamFromOffset(path: String, offsetBytes: Long): RemoteStream =
         withContext(Dispatchers.IO) {
             val (token, _) = ensureAuthenticated()
-            val itemId = path.trim('/')
+            val trimmed = path.trim()
+            val downloadUrl = if (trimmed.startsWith("/Videos/")) {
+                "${baseUrl()}$trimmed"
+            } else {
+                val itemId = trimmed.trim('/')
+                "${baseUrl()}/Items/$itemId/Download"
+            }
             val requestBuilder = Request.Builder()
-                .url("${baseUrl()}/Items/$itemId/Download")
+                .url(downloadUrl)
                 .header("Authorization", authHeaderValue(token))
                 .get()
-            if (offsetBytes > 0L) {
+            if (offsetBytes > 0L && !trimmed.startsWith("/Videos/")) {
                 requestBuilder.header("Range", "bytes=$offsetBytes-")
             }
             val response = client.newCall(requestBuilder.build()).execute()
             if (response.code !in listOf(200, 206)) {
                 val code = response.code
                 response.close()
-                throw IOException("Jellyfin raw download failed ($code) for item '$itemId'")
+                throw IOException("Jellyfin raw download failed ($code) for '$trimmed'")
             }
             val body = response.body ?: run {
                 response.close()
@@ -291,6 +311,43 @@ class JellyfinSourceProvider(
                 closeAction = { response.close() },
             )
         }
+
+    override suspend fun markPlayed(itemId: String): Boolean = withContext(Dispatchers.IO) {
+        val (token, userId) = ensureAuthenticated()
+        val request = Request.Builder()
+            .url("${baseUrl()}/Users/$userId/PlayedItems/${itemId.trim('/')}")
+            .header("Authorization", authHeaderValue(token))
+            .post("".toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+        client.newCall(request).execute().use { resp ->
+            resp.isSuccessful
+        }
+    }
+
+    private fun extractExternalSubtitles(
+        itemId: String,
+        source: JellyfinMediaSourceDto?,
+    ): List<SubtitleSidecar> {
+        if (source == null || source.id.isBlank()) return emptyList()
+        return source.mediaStreams
+            .filter { it.type.equals("Subtitle", ignoreCase = true) && it.isExternal }
+            .map { stream ->
+                val ext = when (stream.codec?.lowercase()) {
+                    "subrip", "srt" -> "srt"
+                    "webvtt", "vtt" -> "vtt"
+                    "ass" -> "ass"
+                    "ssa" -> "ssa"
+                    else -> "srt"
+                }
+                val lang = stream.language?.takeIf { it.isNotBlank() } ?: "und"
+                SubtitleSidecar(
+                    remotePath = "/Videos/$itemId/${source.id}/Subtitles/${stream.index}/Stream.$ext",
+                    language = lang,
+                    format = ext,
+                    fileName = "${lang}_${stream.index}.$ext",
+                )
+            }
+    }
 
     private inline fun <reified T> getJson(url: String, token: String): T {
         val req = Request.Builder()
@@ -337,6 +394,7 @@ class JellyfinSourceProvider(
         @SerialName("Name") val name: String = "",
         @SerialName("Type") val type: String = "",
         @SerialName("Overview") val overview: String? = null,
+        @SerialName("Path") val path: String? = null,
         @SerialName("ProductionYear") val productionYear: Int? = null,
         @SerialName("IndexNumber") val indexNumber: Int? = null,
         @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,
@@ -345,6 +403,17 @@ class JellyfinSourceProvider(
 
     @Serializable
     private data class JellyfinMediaSourceDto(
+        @SerialName("Id") val id: String = "",
         @SerialName("Size") val size: Long = -1L,
+        @SerialName("MediaStreams") val mediaStreams: List<JellyfinMediaStreamDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class JellyfinMediaStreamDto(
+        @SerialName("Type") val type: String = "",
+        @SerialName("Index") val index: Int = 0,
+        @SerialName("Codec") val codec: String? = null,
+        @SerialName("Language") val language: String? = null,
+        @SerialName("IsExternal") val isExternal: Boolean = false,
     )
 }

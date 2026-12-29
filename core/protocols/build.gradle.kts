@@ -14,6 +14,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.commons.net)
     implementation(libs.sshj)
+    implementation(libs.bcprov)
+    implementation(libs.eddsa)
     implementation(libs.slf4j.api)
 
     testImplementation(libs.junit)

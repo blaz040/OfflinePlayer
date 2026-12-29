@@ -18,15 +18,30 @@ Lightweight, **battery-first** Android app for selectively syncing movies, indiv
 - **Phase 4 (Next):** Jellyfin watched-state sync-back and smart rules ("keep next N unwatched").
 - **Phase 5:** Battery profiling (Battery Historian / Perfetto), Doze verification, and signed release APK.
 
+## Download & Install (v0.1.0)
+
+Signed, R8-minified release APK (**12 MB**, Android 8.0+ / API 26+, includes `libffmpegJNI.so` for all 4 ABIs):
+
+- **Nextcloud (phone sync):** `Apps/OfflinePlayer-v0.1.0.apk`
+- **Local repo release folder:** `releases/OfflinePlayer-v0.1.0.apk` (gitignored)
+- **GitHub Actions CI:** `.github/workflows/build-apk.yml` builds downloadable APK artifacts automatically on every push to `master` or `v*` tag.
+
+To install directly on a connected phone via ADB:
+
+```bash
+adb install -r releases/OfflinePlayer-v0.1.0.apk
+```
+
 ## Build & Test
 
 Requires **JDK 17+** and **Android SDK 35** (`local.properties` with `sdk.dir=/path/to/Android/Sdk`):
 
 ```bash
-./gradlew :core:model:test :core:protocols:test :app:assembleDebug
+./gradlew :core:model:test :core:protocols:test :core:sync:testDebugUnitTest :app:assembleRelease :app:assembleDebug
 ```
 
-Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`.
+Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`  
+Release APK output: `app/build/outputs/apk/release/app-release.apk` (uses `~/.config/offlineplayer/signing.properties` or `OFFLINEPLAYER_KEYSTORE_*` env vars when present; falls back to debug signing otherwise).
 
 ## Documentation
 

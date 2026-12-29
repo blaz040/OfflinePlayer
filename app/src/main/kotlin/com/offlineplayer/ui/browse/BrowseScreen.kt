@@ -1,5 +1,6 @@
 package com.offlineplayer.ui.browse
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -23,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
@@ -30,6 +36,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,14 +49,18 @@ import com.offlineplayer.ui.common.formatBytes
 @Composable
 fun BrowseScreen(
     onOpenServers: () -> Unit,
+    onPlayMedia: (String) -> Unit,
     viewModel: BrowseViewModel = hiltViewModel(),
 ) {
     val servers by viewModel.servers.collectAsState()
     val selectedId by viewModel.selectedServerId.collectAsState()
     val catalog by viewModel.catalog.collectAsState()
+    val badges by viewModel.syncBadges.collectAsState()
     val loading by viewModel.isLoading.collectAsState()
     val message by viewModel.statusMessage.collectAsState()
     var tabIndex by remember { mutableIntStateOf(0) }
+    var searchQuery by remember { mutableStateOf("") }
+    val expandedSeries = remember { mutableStateMapOf<String, Boolean>() }
 
     Column(
         modifier = Modifier
@@ -94,15 +106,34 @@ fun BrowseScreen(
             return
         }
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            placeholder = { Text("Filter movies & series...") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+
+        val trimmed = searchQuery.trim().lowercase()
+        val filteredMovies = current.movies.filter {
+            trimmed.isEmpty() || it.title.lowercase().contains(trimmed)
+        }
+        val filteredSeries = current.series.filter {
+            trimmed.isEmpty() || it.title.lowercase().contains(trimmed)
+        }
+
         TabRow(selectedTabIndex = tabIndex) {
-            Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Movies (${current.movies.size})") })
-            Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Series (${current.series.size})") })
+            Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Movies (${filteredMovies.size})") })
+            Tab(selected = tabIndex == 1, onClick = { tabIndex = 1 }, text = { Text("Series (${filteredSeries.size})") })
         }
         Spacer(Modifier.height(10.dp))
 
         if (tabIndex == 0) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(current.movies, key = { it.mediaKey }) { movie ->
+                items(filteredMovies, key = { it.mediaKey }) { movie ->
+                    val badge = badges[movie.mediaKey]
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         modifier = Modifier.fillMaxWidth(),
@@ -117,68 +148,110 @@ fun BrowseScreen(
                                     movie.year?.toString(),
                                     formatBytes(movie.sizeBytes),
                                     if (movie.sidecars.isNotEmpty()) "${movie.sidecars.size} sub" else null,
+                                    badge?.label(),
                                 ).joinToString(" · ")
-                                Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(meta, style = MaterialTheme.typography.bodySmall, color = badgeColor(badge))
                             }
-                            IconButton(onClick = { viewModel.queueMovie(movie, startNow = false) }) {
-                                Icon(Icons.Default.Schedule, contentDescription = "Queue for scheduled sync")
-                            }
-                            IconButton(onClick = { viewModel.queueMovie(movie, startNow = true) }) {
-                                Icon(Icons.Default.Download, contentDescription = "Download now")
+                            if (badge == MediaSyncBadge.Offline) {
+                                IconButton(onClick = { onPlayMedia(movie.mediaKey) }) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = "Play offline")
+                                }
+                            } else {
+                                IconButton(onClick = { viewModel.queueMovie(movie, startNow = false) }) {
+                                    Icon(Icons.Default.Schedule, contentDescription = "Queue for scheduled sync")
+                                }
+                                IconButton(onClick = { viewModel.queueMovie(movie, startNow = true) }) {
+                                    Icon(Icons.Default.Download, contentDescription = "Download now")
+                                }
                             }
                         }
                     }
                 }
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(current.series, key = { it.seriesKey }) { series ->
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(filteredSeries, key = { it.seriesKey }) { series ->
+                    val isExpanded = expandedSeries[series.seriesKey] == true || trimmed.isNotEmpty()
                     Card(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(series.title, style = MaterialTheme.typography.titleLarge)
-                            series.seasons.forEach { season ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(season.title, style = MaterialTheme.typography.titleSmall)
-                                        Text(
-                                            "${season.episodes.size} ep · ${formatBytes(season.totalSizeBytes)}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    OutlinedButton(onClick = { viewModel.queueSeason(series.title, season, startNow = true) }) {
-                                        Text("Get Season")
-                                    }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandedSeries[series.seriesKey] = !isExpanded },
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(series.title, style = MaterialTheme.typography.titleLarge)
+                                    Text(
+                                        "${series.seasons.size} season(s) · ${series.episodeCount} episode(s)",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                season.episodes.forEach { ep ->
+                                Icon(
+                                    if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (isExpanded) "Collapse" else "Expand",
+                                )
+                            }
+                            if (isExpanded) {
+                                series.seasons.forEach { season ->
                                     Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 8.dp),
+                                        modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
+                                            Text(season.title, style = MaterialTheme.typography.titleSmall)
                                             Text(
-                                                "E%02d · %s".format(ep.episodeNumber, ep.title),
-                                                style = MaterialTheme.typography.bodyMedium,
-                                            )
-                                            Text(
-                                                formatBytes(ep.sizeBytes),
+                                                "${season.episodes.size} ep · ${formatBytes(season.totalSizeBytes)}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        IconButton(onClick = { viewModel.queueEpisode(series.title, ep, startNow = false) }) {
-                                            Icon(Icons.Default.Schedule, contentDescription = "Queue episode")
+                                        IconButton(onClick = { viewModel.queueSeason(series.title, season, startNow = false) }) {
+                                            Icon(Icons.Default.Schedule, contentDescription = "Schedule season")
                                         }
-                                        IconButton(onClick = { viewModel.queueEpisode(series.title, ep, startNow = true) }) {
-                                            Icon(Icons.Default.Download, contentDescription = "Download episode")
+                                        OutlinedButton(onClick = { viewModel.queueSeason(series.title, season, startNow = true) }) {
+                                            Text("Get Season")
+                                        }
+                                    }
+                                    season.episodes.forEach { ep ->
+                                        val badge = badges[ep.mediaKey]
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    "E%02d · %s".format(ep.episodeNumber, ep.title),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                )
+                                                val epMeta = listOfNotNull(
+                                                    formatBytes(ep.sizeBytes),
+                                                    badge?.label(),
+                                                ).joinToString(" · ")
+                                                Text(
+                                                    epMeta,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = badgeColor(badge),
+                                                )
+                                            }
+                                            if (badge == MediaSyncBadge.Offline) {
+                                                IconButton(onClick = { onPlayMedia(ep.mediaKey) }) {
+                                                    Icon(Icons.Default.PlayArrow, contentDescription = "Play episode")
+                                                }
+                                            } else {
+                                                IconButton(onClick = { viewModel.queueEpisode(series.title, ep, startNow = false) }) {
+                                                    Icon(Icons.Default.Schedule, contentDescription = "Queue episode")
+                                                }
+                                                IconButton(onClick = { viewModel.queueEpisode(series.title, ep, startNow = true) }) {
+                                                    Icon(Icons.Default.Download, contentDescription = "Download episode")
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -189,4 +262,19 @@ fun BrowseScreen(
             }
         }
     }
+}
+
+private fun MediaSyncBadge.label(): String = when (this) {
+    MediaSyncBadge.Offline -> "Offline"
+    MediaSyncBadge.Queued -> "Queued"
+    is MediaSyncBadge.Downloading -> "${percent}%"
+    MediaSyncBadge.Failed -> "Failed"
+}
+
+@Composable
+private fun badgeColor(badge: MediaSyncBadge?) = when (badge) {
+    MediaSyncBadge.Offline -> MaterialTheme.colorScheme.primary
+    is MediaSyncBadge.Downloading -> MaterialTheme.colorScheme.secondary
+    MediaSyncBadge.Failed -> MaterialTheme.colorScheme.error
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }

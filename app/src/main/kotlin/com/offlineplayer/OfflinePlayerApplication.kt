@@ -6,8 +6,16 @@ import android.app.NotificationManager
 import android.os.Build
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.offlineplayer.core.database.SyncPolicyDao
+import com.offlineplayer.core.database.SyncPolicyEntity
+import com.offlineplayer.core.model.SyncPolicy
+import com.offlineplayer.core.protocols.CryptoProviderSetup
 import com.offlineplayer.core.sync.SyncScheduler
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -16,6 +24,14 @@ class OfflinePlayerApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
 
+    @Inject
+    lateinit var syncPolicyDao: SyncPolicyDao
+
+    @Inject
+    lateinit var syncScheduler: SyncScheduler
+
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
             .setWorkerFactory(workerFactory)
@@ -23,7 +39,21 @@ class OfflinePlayerApplication : Application(), Configuration.Provider {
 
     override fun onCreate() {
         super.onCreate()
+        CryptoProviderSetup.ensureBouncyCastle()
         createSyncNotificationChannel()
+        seedDefaultSyncPolicy()
+    }
+
+    private fun seedDefaultSyncPolicy() {
+        appScope.launch {
+            val existing = syncPolicyDao.get()
+            val policy = if (existing == null) {
+                SyncPolicy().also { syncPolicyDao.upsert(SyncPolicyEntity.fromModel(it)) }
+            } else {
+                existing.toModel()
+            }
+            syncScheduler.applyPolicy(policy)
+        }
     }
 
     private fun createSyncNotificationChannel() {

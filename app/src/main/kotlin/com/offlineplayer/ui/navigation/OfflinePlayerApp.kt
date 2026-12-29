@@ -85,7 +85,12 @@ fun OfflinePlayerApp() {
                 )
             }
             composable(TopTab.Browse.route) {
-                BrowseScreen(onOpenServers = { navController.navigate(TopTab.Servers.route) })
+                BrowseScreen(
+                    onOpenServers = { navController.navigate(TopTab.Servers.route) },
+                    onPlayMedia = { mediaKey ->
+                        navController.navigate("player/${Uri.encode(mediaKey)}")
+                    },
+                )
             }
             composable(TopTab.Downloads.route) {
                 DownloadsScreen()

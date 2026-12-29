@@ -98,6 +98,12 @@ interface PlaybackDao {
     @Query("SELECT * FROM playback_progress WHERE watched = 1")
     suspend fun getWatched(): List<PlaybackProgressEntity>
 
+    @Query("SELECT * FROM playback_progress WHERE watched = 1 AND syncedToServer = 0")
+    suspend fun getUnsyncedWatched(): List<PlaybackProgressEntity>
+
+    @Query("UPDATE playback_progress SET syncedToServer = 1 WHERE mediaKey = :mediaKey")
+    suspend fun markSyncedToServer(mediaKey: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(progress: PlaybackProgressEntity)
 
