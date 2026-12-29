@@ -1,0 +1,350 @@
+package com.offlineplayer.core.protocols
+
+import com.offlineplayer.core.model.CatalogEpisode
+import com.offlineplayer.core.model.CatalogMovie
+import com.offlineplayer.core.model.CatalogSeason
+import com.offlineplayer.core.model.CatalogSeries
+import com.offlineplayer.core.model.CatalogSnapshot
+import com.offlineplayer.core.model.ConnectionTestResult
+import com.offlineplayer.core.model.RemoteEntry
+import com.offlineplayer.core.model.ServerConfig
+import com.offlineplayer.core.model.ServerCredentials
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.IOException
+
+/**
+ * Native Jellyfin REST API connector requiring ZERO server-side plugins and ZERO transcoding.
+ * Downloads original raw files via GET /Items/{itemId}/Download with HTTP Range resume support.
+ */
+class JellyfinSourceProvider(
+    override val server: ServerConfig,
+    private val credentials: ServerCredentials,
+    private val client: OkHttpClient = WebDavSourceProvider.defaultOkHttpClient(),
+) : MediaSourceProvider {
+
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Volatile
+    private var activeToken: String? = credentials.apiToken?.takeIf { it.isNotBlank() }
+
+    @Volatile
+    private var activeUserId: String? = server.jellyfinUserId?.takeIf { it.isNotBlank() }
+
+    private fun baseUrl(): String {
+        val scheme = if (server.useTls) "https" else "http"
+        val cleanHost = server.host.trim()
+            .removePrefix("https://")
+            .removePrefix("http://")
+            .trimEnd('/')
+        val subPath = server.basePath.trim().trim('/')
+        return if (subPath.isEmpty()) {
+            "$scheme://$cleanHost:${server.port}"
+        } else {
+            "$scheme://$cleanHost:${server.port}/$subPath"
+        }
+    }
+
+    private fun authHeaderValue(token: String?): String {
+        val base = "MediaBrowser Client=\"OfflinePlayer\", Device=\"Android\", DeviceId=\"offlineplayer-android\", Version=\"0.1.0\""
+        return if (!token.isNullOrBlank()) "$base, Token=\"$token\"" else base
+    }
+
+    private suspend fun ensureAuthenticated(): Pair<String, String> {
+        val existingToken = activeToken
+        val existingUserId = activeUserId
+        if (!existingToken.isNullOrBlank() && !existingUserId.isNullOrBlank()) {
+            return existingToken to existingUserId
+        }
+        return withContext(Dispatchers.IO) {
+            if (!existingToken.isNullOrBlank()) {
+                val meRequest = Request.Builder()
+                    .url("${baseUrl()}/Users/Me")
+                    .header("Authorization", authHeaderValue(existingToken))
+                    .get()
+                    .build()
+                client.newCall(meRequest).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IOException("Jellyfin token check failed (${resp.code})")
+                    }
+                    val me = json.decodeFromString<JellyfinUserDto>(resp.body?.string().orEmpty())
+                    activeUserId = me.id
+                    return@withContext existingToken to me.id
+                }
+            }
+            val bodyJson = json.encodeToString(
+                JellyfinAuthRequest.serializer(),
+                JellyfinAuthRequest(
+                    username = server.username,
+                    password = credentials.password.orEmpty(),
+                ),
+            )
+            val request = Request.Builder()
+                .url("${baseUrl()}/Users/AuthenticateByName")
+                .header("Authorization", authHeaderValue(null))
+                .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            client.newCall(request).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IOException("Jellyfin login failed (${resp.code})")
+                }
+                val auth = json.decodeFromString<JellyfinAuthResponse>(resp.body?.string().orEmpty())
+                activeToken = auth.accessToken
+                activeUserId = auth.user.id
+                auth.accessToken to auth.user.id
+            }
+        }
+    }
+
+    override suspend fun testConnection(): ConnectionTestResult = withContext(Dispatchers.IO) {
+        runCatching {
+            val (token, userId) = ensureAuthenticated()
+            val req = Request.Builder()
+                .url("${baseUrl()}/System/Info/Public")
+                .header("Authorization", authHeaderValue(token))
+                .get()
+                .build()
+            val serverName = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("Jellyfin /System/Info/Public failed (${resp.code})")
+                runCatching {
+                    json.decodeFromString<JellyfinPublicInfo>(resp.body?.string().orEmpty()).serverName
+                }.getOrNull() ?: server.name
+            }
+            ConnectionTestResult.Success(
+                message = "Connected to Jellyfin '$serverName' (direct raw download, zero transcoding)",
+                supportsResume = true,
+                resolvedUserId = userId,
+                resolvedToken = token,
+            )
+        }.getOrElse { ex ->
+            ConnectionTestResult.Failure(ex.message ?: "Jellyfin connection failed")
+        }
+    }
+
+    override suspend fun fetchCatalog(maxDepth: Int): CatalogSnapshot = withContext(Dispatchers.IO) {
+        val (token, userId) = ensureAuthenticated()
+        val itemsUrl = "${baseUrl()}/Users/$userId/Items" +
+            "?Recursive=true&IncludeItemTypes=Movie,Series&Fields=Overview,Path,MediaSources"
+        val itemsResp = getJson<JellyfinItemsEnvelope>(itemsUrl, token)
+
+        val movies = mutableListOf<CatalogMovie>()
+        val seriesList = mutableListOf<CatalogSeries>()
+
+        for (item in itemsResp.items) {
+            when (item.type) {
+                "Movie" -> {
+                    val size = item.mediaSources.firstOrNull()?.size ?: -1L
+                    movies.add(
+                        CatalogMovie(
+                            mediaKey = "jf:${item.id}",
+                            title = item.name,
+                            year = item.productionYear,
+                            overview = item.overview,
+                            remotePath = item.id,
+                            remoteItemId = item.id,
+                            sizeBytes = size,
+                        )
+                    )
+                }
+
+                "Series" -> {
+                    val seasonsResp = getJson<JellyfinItemsEnvelope>(
+                        "${baseUrl()}/Shows/${item.id}/Seasons?UserId=$userId",
+                        token,
+                    )
+                    val episodesResp = getJson<JellyfinItemsEnvelope>(
+                        "${baseUrl()}/Shows/${item.id}/Episodes?UserId=$userId&Fields=Overview,Path,MediaSources",
+                        token,
+                    )
+                    val episodesBySeason = episodesResp.items.groupBy { it.parentIndexNumber ?: 1 }
+                    val seasons = seasonsResp.items
+                        .sortedBy { it.indexNumber ?: 0 }
+                        .map { seasonDto ->
+                            val sNum = seasonDto.indexNumber ?: 1
+                            val eps = episodesBySeason[sNum].orEmpty()
+                                .sortedBy { it.indexNumber ?: 0 }
+                                .map { ep ->
+                                    CatalogEpisode(
+                                        mediaKey = "jf:${ep.id}",
+                                        seriesTitle = item.name,
+                                        seasonNumber = sNum,
+                                        episodeNumber = ep.indexNumber ?: 0,
+                                        title = ep.name,
+                                        overview = ep.overview,
+                                        remotePath = ep.id,
+                                        remoteItemId = ep.id,
+                                        sizeBytes = ep.mediaSources.firstOrNull()?.size ?: -1L,
+                                    )
+                                }
+                            CatalogSeason(
+                                seasonNumber = sNum,
+                                title = seasonDto.name.ifBlank { "Season $sNum" },
+                                episodes = eps,
+                            )
+                        }
+                        .filter { it.episodes.isNotEmpty() }
+
+                    if (seasons.isNotEmpty()) {
+                        seriesList.add(
+                            CatalogSeries(
+                                seriesKey = "jf:${item.id}",
+                                title = item.name,
+                                overview = item.overview,
+                                remoteItemId = item.id,
+                                seasons = seasons,
+                            )
+                        )
+                    }
+                }
+            }
+        }
+
+        CatalogSnapshot(
+            movies = movies.sortedBy { it.title.lowercase() },
+            series = seriesList.sortedBy { it.title.lowercase() },
+        )
+    }
+
+    override suspend fun list(path: String): List<RemoteEntry> = withContext(Dispatchers.IO) {
+        val catalog = fetchCatalog()
+        val movieEntries = catalog.movies.map {
+            RemoteEntry(
+                path = it.remotePath,
+                name = it.title,
+                isDirectory = false,
+                sizeBytes = it.sizeBytes,
+                itemId = it.remoteItemId,
+            )
+        }
+        val epEntries = catalog.series.flatMap { s ->
+            s.seasons.flatMap { se ->
+                se.episodes.map { ep ->
+                    RemoteEntry(
+                        path = ep.remotePath,
+                        name = "${s.title} S%02dE%02d - ${ep.title}".format(ep.seasonNumber, ep.episodeNumber),
+                        isDirectory = false,
+                        sizeBytes = ep.sizeBytes,
+                        itemId = ep.remoteItemId,
+                    )
+                }
+            }
+        }
+        movieEntries + epEntries
+    }
+
+    override suspend fun stat(path: String): RemoteEntry? = withContext(Dispatchers.IO) {
+        val (token, userId) = ensureAuthenticated()
+        val itemId = path.trim('/').ifEmpty { return@withContext null }
+        val url = "${baseUrl()}/Users/$userId/Items/$itemId"
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", authHeaderValue(token))
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (resp.code == 404) return@withContext null
+            if (!resp.isSuccessful) throw IOException("Jellyfin item stat failed (${resp.code})")
+            val dto = json.decodeFromString<JellyfinItemDto>(resp.body?.string().orEmpty())
+            RemoteEntry(
+                path = dto.id,
+                name = dto.name,
+                isDirectory = dto.type in listOf("Series", "Season", "Folder"),
+                sizeBytes = dto.mediaSources.firstOrNull()?.size ?: -1L,
+                itemId = dto.id,
+            )
+        }
+    }
+
+    override suspend fun openStreamFromOffset(path: String, offsetBytes: Long): RemoteStream =
+        withContext(Dispatchers.IO) {
+            val (token, _) = ensureAuthenticated()
+            val itemId = path.trim('/')
+            val requestBuilder = Request.Builder()
+                .url("${baseUrl()}/Items/$itemId/Download")
+                .header("Authorization", authHeaderValue(token))
+                .get()
+            if (offsetBytes > 0L) {
+                requestBuilder.header("Range", "bytes=$offsetBytes-")
+            }
+            val response = client.newCall(requestBuilder.build()).execute()
+            if (response.code !in listOf(200, 206)) {
+                val code = response.code
+                response.close()
+                throw IOException("Jellyfin raw download failed ($code) for item '$itemId'")
+            }
+            val body = response.body ?: run {
+                response.close()
+                throw IOException("Jellyfin download returned empty body")
+            }
+            val resumed = if (response.code == 206) offsetBytes else 0L
+            RemoteStream(
+                inputStream = body.byteStream(),
+                contentLength = body.contentLength(),
+                resumedFromOffset = resumed,
+                closeAction = { response.close() },
+            )
+        }
+
+    private inline fun <reified T> getJson(url: String, token: String): T {
+        val req = Request.Builder()
+            .url(url)
+            .header("Authorization", authHeaderValue(token))
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) throw IOException("Jellyfin GET $url failed (${resp.code})")
+            return json.decodeFromString(resp.body?.string().orEmpty())
+        }
+    }
+
+    @Serializable
+    private data class JellyfinAuthRequest(
+        @SerialName("Username") val username: String,
+        @SerialName("Pw") val password: String,
+    )
+
+    @Serializable
+    private data class JellyfinAuthResponse(
+        @SerialName("AccessToken") val accessToken: String,
+        @SerialName("User") val user: JellyfinUserDto,
+    )
+
+    @Serializable
+    private data class JellyfinUserDto(
+        @SerialName("Id") val id: String,
+    )
+
+    @Serializable
+    private data class JellyfinPublicInfo(
+        @SerialName("ServerName") val serverName: String = "Jellyfin",
+    )
+
+    @Serializable
+    private data class JellyfinItemsEnvelope(
+        @SerialName("Items") val items: List<JellyfinItemDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class JellyfinItemDto(
+        @SerialName("Id") val id: String,
+        @SerialName("Name") val name: String = "",
+        @SerialName("Type") val type: String = "",
+        @SerialName("Overview") val overview: String? = null,
+        @SerialName("ProductionYear") val productionYear: Int? = null,
+        @SerialName("IndexNumber") val indexNumber: Int? = null,
+        @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,
+        @SerialName("MediaSources") val mediaSources: List<JellyfinMediaSourceDto> = emptyList(),
+    )
+
+    @Serializable
+    private data class JellyfinMediaSourceDto(
+        @SerialName("Size") val size: Long = -1L,
+    )
+}

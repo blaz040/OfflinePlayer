@@ -12,11 +12,21 @@ Lightweight, **battery-first** Android app for selectively syncing movies, indiv
 ## Roadmap
 
 - **Phase 0 (Done):** Project plan, Obsidian vault architecture docs, git repository setup, and `swarm-status-sync` skill.
-- **Phase 1:** Kotlin/Compose/Gradle scaffold, encrypted connection manager, FTP/FTPS + SFTP + WebDAV connectors, remote browser, and selective download queue.
-- **Phase 2:** Battery-first `WorkManager` scheduled sync engine, resumable `.part` transfers, storage quotas, and whole-season batch downloads.
-- **Phase 3:** Built-in Jetpack Media3 player (hardware video + FFmpeg audio fallback, embedded/sidecar subtitles, local resume state, AMOLED dark UI).
-- **Phase 4:** Native Jellyfin REST API source (library browsing, direct raw file download, optional watched-state sync) and smart rules ("keep next N unwatched").
-- **Phase 5:** Battery profiling (Battery Historian / Perfetto), Doze verification, and APK release.
+- **Phase 1 (Done):** Kotlin/Compose/Gradle scaffold, encrypted connection manager, FTP/FTPS + SFTP + WebDAV + Jellyfin REST connectors, remote browser, and selective download queue (movie / episode / whole season).
+- **Phase 2 (Done):** Battery-first `WorkManager` scheduled sync engine, resumable `.part` transfers, free-space guard, atomic rename, and whole-season batch downloads.
+- **Phase 3 (Done):** Built-in Jetpack Media3 player (hardware video + Jellyfin FFmpeg audio fallback, embedded/sidecar subtitles, local resume state, track/speed picker, AMOLED dark UI).
+- **Phase 4 (Next):** Jellyfin watched-state sync-back and smart rules ("keep next N unwatched").
+- **Phase 5:** Battery profiling (Battery Historian / Perfetto), Doze verification, and signed release APK.
+
+## Build & Test
+
+Requires **JDK 17+** and **Android SDK 35** (`local.properties` with `sdk.dir=/path/to/Android/Sdk`):
+
+```bash
+./gradlew :core:model:test :core:protocols:test :app:assembleDebug
+```
+
+Debug APK output: `app/build/outputs/apk/debug/app-debug.apk`.
 
 ## Documentation
 

@@ -1,0 +1,6 @@
+-keep class net.schmizz.** { *; }
+-keep class org.bouncycastle.** { *; }
+-keep class com.hierynomus.** { *; }
+-dontwarn org.ietf.jgss.**
+-dontwarn javax.security.sasl.**
+-dontwarn java.lang.management.**

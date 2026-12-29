@@ -1,0 +1,51 @@
+package com.offlineplayer.ui.downloads
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.offlineplayer.core.database.DownloadDao
+import com.offlineplayer.core.database.SyncPolicyDao
+import com.offlineplayer.core.database.SyncPolicyEntity
+import com.offlineplayer.core.model.DownloadTask
+import com.offlineplayer.core.model.SyncPolicy
+import com.offlineplayer.core.sync.DownloadQueueManager
+import com.offlineplayer.core.sync.SyncScheduler
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltViewModel
+class DownloadsViewModel @Inject constructor(
+    downloadDao: DownloadDao,
+    private val syncPolicyDao: SyncPolicyDao,
+    private val queueManager: DownloadQueueManager,
+    private val syncScheduler: SyncScheduler,
+) : ViewModel() {
+
+    val tasks: StateFlow<List<DownloadTask>> = downloadDao.observeAll()
+        .map { list -> list.map { it.toModel() } }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val policy: StateFlow<SyncPolicy> = syncPolicyDao.observe()
+        .map { it?.toModel() ?: SyncPolicy() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncPolicy())
+
+    fun updatePolicy(updated: SyncPolicy) {
+        viewModelScope.launch {
+            syncPolicyDao.upsert(SyncPolicyEntity.fromModel(updated))
+            syncScheduler.applyPolicy(updated)
+        }
+    }
+
+    fun syncNow() {
+        syncScheduler.triggerImmediateSync(wifiOnly = false)
+    }
+
+    fun pause(taskId: String) = viewModelScope.launch { queueManager.pause(taskId) }
+    fun resume(taskId: String) = viewModelScope.launch { queueManager.resume(taskId) }
+    fun cancel(taskId: String) = viewModelScope.launch { queueManager.cancel(taskId) }
+    fun cleanupWatched() = viewModelScope.launch { queueManager.cleanupWatchedMedia() }
+}

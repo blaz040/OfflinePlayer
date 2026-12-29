@@ -1,0 +1,244 @@
+package com.offlineplayer.ui.player
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.ui.PlayerView
+import com.offlineplayer.core.player.OfflinePlayerFactory
+import com.offlineplayer.core.player.PlayerTrackHelper
+import kotlinx.coroutines.delay
+
+@Composable
+fun PlayerScreen(
+    mediaKey: String,
+    onBack: () -> Unit,
+    viewModel: PlayerViewModel = hiltViewModel(),
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val media by viewModel.media.collectAsState()
+    var showAudioDialog by remember { mutableStateOf(false) }
+    var showSubtitleDialog by remember { mutableStateOf(false) }
+    var showSpeedDialog by remember { mutableStateOf(false) }
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+
+    val exoPlayer = remember(context) { OfflinePlayerFactory.create(context) }
+
+    LaunchedEffect(mediaKey) {
+        viewModel.load(mediaKey)
+    }
+
+    LaunchedEffect(media?.mediaKey) {
+        val item = media ?: return@LaunchedEffect
+        exoPlayer.setMediaItem(OfflinePlayerFactory.buildMediaItem(item))
+        exoPlayer.prepare()
+        if (item.positionMs > 0L) {
+            exoPlayer.seekTo(item.positionMs)
+        }
+        exoPlayer.playWhenReady = true
+    }
+
+    LaunchedEffect(exoPlayer, mediaKey) {
+        while (true) {
+            delay(5_000L)
+            if (exoPlayer.duration > 0L && exoPlayer.isPlaying) {
+                viewModel.saveProgress(mediaKey, exoPlayer.currentPosition, exoPlayer.duration)
+            }
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                view.keepScreenOn = isPlaying
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            view.keepScreenOn = false
+            if (exoPlayer.duration > 0L) {
+                viewModel.saveProgress(mediaKey, exoPlayer.currentPosition, exoPlayer.duration)
+            }
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    player = exoPlayer
+                    useController = true
+                }
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter)
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+            }
+            Text(
+                media?.title ?: "Loading...",
+                color = Color.White,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = { showSpeedDialog = true }) {
+                Icon(Icons.Default.Speed, contentDescription = "Speed", tint = Color.White)
+            }
+            IconButton(onClick = { showAudioDialog = true }) {
+                Icon(Icons.Default.Audiotrack, contentDescription = "Audio track", tint = Color.White)
+            }
+            IconButton(onClick = { showSubtitleDialog = true }) {
+                Icon(Icons.Default.Subtitles, contentDescription = "Subtitles", tint = Color.White)
+            }
+        }
+    }
+
+    if (showAudioDialog) {
+        val options = remember(exoPlayer.currentTracks) {
+            PlayerTrackHelper.extractTracks(exoPlayer, C.TRACK_TYPE_AUDIO)
+        }
+        AlertDialog(
+            onDismissRequest = { showAudioDialog = false },
+            title = { Text("Audio Track") },
+            text = {
+                Column {
+                    options.forEach { opt ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    PlayerTrackHelper.selectTrack(exoPlayer, C.TRACK_TYPE_AUDIO, opt)
+                                    showAudioDialog = false
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = opt.selected, onClick = {
+                                PlayerTrackHelper.selectTrack(exoPlayer, C.TRACK_TYPE_AUDIO, opt)
+                                showAudioDialog = false
+                            })
+                            Text(opt.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAudioDialog = false }) { Text("Close") } },
+        )
+    }
+
+    if (showSubtitleDialog) {
+        val options = remember(exoPlayer.currentTracks) {
+            PlayerTrackHelper.extractTracks(exoPlayer, C.TRACK_TYPE_TEXT)
+        }
+        AlertDialog(
+            onDismissRequest = { showSubtitleDialog = false },
+            title = { Text("Subtitles") },
+            text = {
+                Column {
+                    options.forEach { opt ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    PlayerTrackHelper.selectTrack(exoPlayer, C.TRACK_TYPE_TEXT, opt)
+                                    showSubtitleDialog = false
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = opt.selected, onClick = {
+                                PlayerTrackHelper.selectTrack(exoPlayer, C.TRACK_TYPE_TEXT, opt)
+                                showSubtitleDialog = false
+                            })
+                            Text(opt.label)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSubtitleDialog = false }) { Text("Close") } },
+        )
+    }
+
+    if (showSpeedDialog) {
+        val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+        AlertDialog(
+            onDismissRequest = { showSpeedDialog = false },
+            title = { Text("Playback Speed") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    speeds.forEach { s ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    playbackSpeed = s
+                                    exoPlayer.setPlaybackSpeed(s)
+                                    showSpeedDialog = false
+                                }
+                                .padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = playbackSpeed == s, onClick = {
+                                playbackSpeed = s
+                                exoPlayer.setPlaybackSpeed(s)
+                                showSpeedDialog = false
+                            })
+                            Text("${s}x")
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSpeedDialog = false }) { Text("Close") } },
+        )
+    }
+}
