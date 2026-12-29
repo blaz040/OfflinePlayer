@@ -1,5 +1,6 @@
 package com.offlineplayer.core.sync
 
+import android.content.Context
 import com.offlineplayer.core.database.DownloadDao
 import com.offlineplayer.core.database.DownloadTaskEntity
 import com.offlineplayer.core.database.LocalMediaDao
@@ -10,6 +11,7 @@ import com.offlineplayer.core.model.CatalogSeason
 import com.offlineplayer.core.model.DownloadStatus
 import com.offlineplayer.core.model.DownloadTask
 import com.offlineplayer.core.model.MediaType
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -19,6 +21,7 @@ import javax.inject.Singleton
 
 @Singleton
 class DownloadQueueManager @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val downloadDao: DownloadDao,
     private val localMediaDao: LocalMediaDao,
     private val playbackDao: PlaybackDao,
@@ -141,9 +144,9 @@ class DownloadQueueManager @Inject constructor(
     suspend fun deleteLocalMedia(mediaKey: String) = withContext(Dispatchers.IO) {
         val local = localMediaDao.getByMediaKey(mediaKey)
         if (local != null) {
-            runCatching { File(local.localFilePath).delete() }
+            SafStorageHelper.deletePathOrUri(context, local.localFilePath)
             local.toModel(null).subtitlePaths.forEach { path ->
-                runCatching { File(path).delete() }
+                SafStorageHelper.deletePathOrUri(context, path)
             }
             localMediaDao.deleteByMediaKey(mediaKey)
         }

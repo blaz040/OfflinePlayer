@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.Build
 import android.util.Rational
+import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Speed
@@ -52,14 +54,18 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.PlayerView
 import com.offlineplayer.core.player.OfflinePlayerFactory
 import com.offlineplayer.core.player.PlayerTrackHelper
+import com.offlineplayer.ui.common.openInExternalPlayer
 import kotlinx.coroutines.delay
 
+@OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
-    mediaKey: String,
+    mediaKey: String?,
+    streamId: String?,
     onBack: () -> Unit,
     viewModel: PlayerViewModel = hiltViewModel(),
 ) {
@@ -68,6 +74,9 @@ fun PlayerScreen(
     val view = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val media by viewModel.media.collectAsState()
+    val remoteTarget by viewModel.remoteTarget.collectAsState()
+    val error by viewModel.error.collectAsState()
+
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
@@ -75,8 +84,11 @@ fun PlayerScreen(
 
     val exoPlayer = remember(context) { OfflinePlayerFactory.create(context) }
 
-    LaunchedEffect(mediaKey) {
-        viewModel.load(mediaKey)
+    LaunchedEffect(mediaKey, streamId) {
+        when {
+            !mediaKey.isNullOrBlank() -> viewModel.loadOffline(mediaKey)
+            !streamId.isNullOrBlank() -> viewModel.loadRemoteStream(streamId)
+        }
     }
 
     LaunchedEffect(media?.mediaKey) {
@@ -89,11 +101,25 @@ fun PlayerScreen(
         exoPlayer.playWhenReady = true
     }
 
+    LaunchedEffect(remoteTarget?.remotePath) {
+        val target = remoteTarget ?: return@LaunchedEffect
+        val source = OfflinePlayerFactory.buildRemoteMediaSource(
+            provider = target.provider,
+            remotePath = target.remotePath,
+            sizeBytes = target.sizeBytes,
+            title = target.title,
+        )
+        exoPlayer.setMediaSource(source)
+        exoPlayer.prepare()
+        exoPlayer.playWhenReady = true
+    }
+
     LaunchedEffect(exoPlayer, mediaKey) {
+        val key = mediaKey ?: return@LaunchedEffect
         while (true) {
             delay(5_000L)
             if (exoPlayer.duration > 0L && exoPlayer.isPlaying) {
-                viewModel.saveProgress(mediaKey, exoPlayer.currentPosition, exoPlayer.duration)
+                viewModel.saveProgress(key, exoPlayer.currentPosition, exoPlayer.duration)
             }
         }
     }
@@ -116,7 +142,7 @@ fun PlayerScreen(
                 val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity?.isInPictureInPictureMode == true
                 if (!inPip) {
                     exoPlayer.pause()
-                    if (exoPlayer.duration > 0L) {
+                    if (!mediaKey.isNullOrBlank() && exoPlayer.duration > 0L) {
                         viewModel.saveProgress(mediaKey, exoPlayer.currentPosition, exoPlayer.duration)
                     }
                 }
@@ -128,7 +154,7 @@ fun PlayerScreen(
         onDispose {
             view.keepScreenOn = false
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
-            if (exoPlayer.duration > 0L) {
+            if (!mediaKey.isNullOrBlank() && exoPlayer.duration > 0L) {
                 viewModel.saveProgress(mediaKey, exoPlayer.currentPosition, exoPlayer.duration)
             }
             lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
@@ -138,6 +164,7 @@ fun PlayerScreen(
     }
 
     val isInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity?.isInPictureInPictureMode == true
+    val title = media?.title ?: remoteTarget?.title ?: error ?: "Loading..."
 
     Box(
         modifier = Modifier
@@ -168,10 +195,15 @@ fun PlayerScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
                 }
                 Text(
-                    media?.title ?: "Loading...",
+                    title,
                     color = Color.White,
                     modifier = Modifier.weight(1f),
                 )
+                media?.let { local ->
+                    IconButton(onClick = { openInExternalPlayer(context, local.localFilePath) }) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open externally", tint = Color.White)
+                    }
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity != null) {
                     IconButton(onClick = {
                         val params = PictureInPictureParams.Builder()

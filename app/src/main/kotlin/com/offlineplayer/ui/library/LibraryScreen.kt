@@ -12,10 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Button
@@ -36,12 +38,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.offlineplayer.core.model.LocalMediaItem
 import com.offlineplayer.core.model.MediaType
 import com.offlineplayer.ui.common.formatBytes
 import com.offlineplayer.ui.common.formatDuration
+import com.offlineplayer.ui.common.openInExternalPlayer
 
 @Composable
 fun LibraryScreen(
@@ -192,6 +196,7 @@ private fun LocalMediaCard(
     onToggleWatched: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val context = LocalContext.current
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier
@@ -214,6 +219,12 @@ private fun LocalMediaCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                IconButton(onClick = onPlay) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = "Watch")
+                }
+                IconButton(onClick = { openInExternalPlayer(context, item.localFilePath) }) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open in external player")
                 }
                 IconButton(onClick = onToggleWatched) {
                     Icon(

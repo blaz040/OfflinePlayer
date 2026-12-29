@@ -164,6 +164,7 @@ data class SyncPolicyEntity(
     val minFreeSpaceMb: Long,
     val autoDeleteWatched: Boolean,
     val keepNextUnwatchedCount: Int,
+    val downloadTreeUri: String? = null,
 ) {
     fun toModel(): SyncPolicy = SyncPolicy(
         enabled = enabled,
@@ -175,6 +176,7 @@ data class SyncPolicyEntity(
         minFreeSpaceMb = minFreeSpaceMb,
         autoDeleteWatched = autoDeleteWatched,
         keepNextUnwatchedCount = keepNextUnwatchedCount,
+        downloadTreeUri = downloadTreeUri,
     )
 
     companion object {
@@ -189,6 +191,7 @@ data class SyncPolicyEntity(
             minFreeSpaceMb = model.minFreeSpaceMb,
             autoDeleteWatched = model.autoDeleteWatched,
             keepNextUnwatchedCount = model.keepNextUnwatchedCount,
+            downloadTreeUri = model.downloadTreeUri,
         )
     }
 }

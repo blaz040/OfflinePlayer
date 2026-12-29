@@ -29,6 +29,7 @@ class ResumableDownloader(
         provider: MediaSourceProvider,
         task: DownloadTask,
         minFreeSpaceMb: Long,
+        customSaveAction: (suspend (fileName: String, mimeType: String, sourceFile: File) -> String)? = null,
         onProgress: suspend (downloadedBytes: Long, totalBytes: Long) -> Unit,
     ): DownloadOutcome = withContext(Dispatchers.IO) {
         val minReserveBytes = minFreeSpaceMb.coerceAtLeast(0L) * 1024L * 1024L
@@ -97,18 +98,30 @@ class ResumableDownloader(
             throw IOException("Incomplete transfer: got $writtenBytes of $resolvedTotal bytes")
         }
 
-        if (finalFile.exists()) finalFile.delete()
-        if (!partFile.renameTo(finalFile)) {
-            partFile.copyTo(finalFile, overwrite = true)
-            partFile.delete()
+        val finalFilePath: String
+        val savedTotalBytes = writtenBytes
+        if (customSaveAction != null) {
+            finalFilePath = customSaveAction(
+                finalFile.name,
+                SafStorageHelper.guessMimeType(finalFile.name),
+                partFile,
+            )
+            runCatching { partFile.delete() }
+        } else {
+            if (finalFile.exists()) finalFile.delete()
+            if (!partFile.renameTo(finalFile)) {
+                partFile.copyTo(finalFile, overwrite = true)
+                partFile.delete()
+            }
+            finalFilePath = finalFile.absolutePath
         }
 
-        onProgress(writtenBytes, writtenBytes)
+        onProgress(savedTotalBytes, savedTotalBytes)
 
-        val localSubs = downloadSidecars(provider, task, finalFile)
+        val localSubs = downloadSidecars(provider, task, finalFile, customSaveAction)
         DownloadOutcome(
-            finalFilePath = finalFile.absolutePath,
-            totalBytes = finalFile.length(),
+            finalFilePath = finalFilePath,
+            totalBytes = if (customSaveAction != null) savedTotalBytes else finalFile.length(),
             subtitleLocalPaths = localSubs,
         )
     }
@@ -117,6 +130,7 @@ class ResumableDownloader(
         provider: MediaSourceProvider,
         task: DownloadTask,
         videoFile: File,
+        customSaveAction: (suspend (fileName: String, mimeType: String, sourceFile: File) -> String)?,
     ): List<String> {
         val videoStem = videoFile.nameWithoutExtension
         val parent = videoFile.parentFile ?: return emptyList()
@@ -124,13 +138,24 @@ class ResumableDownloader(
         for (sidecar in task.sidecarRemotePaths) {
             runCatching {
                 val safeLang = sidecar.language.filter { it.isLetterOrDigit() || it == '-' || it == '_' }.ifEmpty { "und" }
-                val target = File(parent, "${videoStem}.${safeLang}.${sidecar.format}")
+                val subFileName = "${videoStem}.${safeLang}.${sidecar.format}"
+                val target = File(parent, subFileName)
                 provider.openStreamFromOffset(sidecar.remotePath, 0L).use { remote ->
                     FileOutputStream(target, false).use { out ->
                         remote.inputStream.copyTo(out, bufferSize = 32 * 1024)
                     }
                 }
-                saved.add(target.absolutePath)
+                if (customSaveAction != null) {
+                    val uri = customSaveAction(
+                        subFileName,
+                        SafStorageHelper.guessMimeType(subFileName),
+                        target,
+                    )
+                    runCatching { target.delete() }
+                    saved.add(uri)
+                } else {
+                    saved.add(target.absolutePath)
+                }
             }
         }
         return saved

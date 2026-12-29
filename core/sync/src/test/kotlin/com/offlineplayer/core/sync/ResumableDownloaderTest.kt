@@ -201,4 +201,51 @@ class ResumableDownloaderTest {
 
         downloader.download(provider, task, minFreeSpaceMb = 500L) { _, _ -> }
     }
+
+    @Test
+    fun savesToCustomFolderAndDeletesPartFile() = runTest {
+        val videoBytes = "CUSTOM_SAF_VIDEO".toByteArray()
+        val subBytes = "SUBTITLE_DATA".toByteArray()
+        val provider = FakeProvider(
+            fakeServer,
+            mapOf(
+                "/movies/saf.mkv" to videoBytes,
+                "/movies/saf.sl.srt" to subBytes,
+            ),
+        )
+        val partFile = tempFolder.newFile("t6.part").apply { delete() }
+        val finalFile = tempFolder.newFile("saf.mkv").apply { delete() }
+        val downloader = ResumableDownloader(freeSpaceProvider = { 5_000L * 1024L * 1024L })
+        val savedNames = mutableListOf<String>()
+
+        val task = DownloadTask(
+            id = "t6",
+            serverId = "srv",
+            mediaKey = "m6",
+            title = "SAF Movie",
+            mediaType = MediaType.MOVIE,
+            remotePath = "/movies/saf.mkv",
+            totalBytes = videoBytes.size.toLong(),
+            partPath = partFile.absolutePath,
+            finalPath = finalFile.absolutePath,
+            sidecarRemotePaths = listOf(SubtitleSidecar("/movies/saf.sl.srt", "sl", "srt")),
+        )
+
+        val outcome = downloader.download(
+            provider = provider,
+            task = task,
+            minFreeSpaceMb = 100L,
+            customSaveAction = { fileName, _, src ->
+                savedNames.add(fileName)
+                src.delete()
+                "content://com.android.externalstorage.documents/document/primary%3AMovies%2F$fileName"
+            },
+        ) { _, _ -> }
+
+        assertFalse(partFile.exists())
+        assertTrue(outcome.finalFilePath.startsWith("content://"))
+        assertEquals(listOf("saf.mkv", "saf.sl.srt"), savedNames)
+        assertEquals(1, outcome.subtitleLocalPaths.size)
+        assertTrue(outcome.subtitleLocalPaths.first().startsWith("content://"))
+    }
 }

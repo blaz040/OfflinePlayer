@@ -50,6 +50,7 @@ import com.offlineplayer.ui.common.formatBytes
 fun BrowseScreen(
     onOpenServers: () -> Unit,
     onPlayMedia: (String) -> Unit,
+    onStreamMedia: (serverId: String, title: String, remotePath: String, sizeBytes: Long) -> Unit,
     viewModel: BrowseViewModel = hiltViewModel(),
 ) {
     val servers by viewModel.servers.collectAsState()
@@ -153,10 +154,18 @@ fun BrowseScreen(
                                 Text(meta, style = MaterialTheme.typography.bodySmall, color = badgeColor(badge))
                             }
                             if (badge == MediaSyncBadge.Offline) {
-                                IconButton(onClick = { onPlayMedia(movie.mediaKey) }) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = "Play offline")
+                                Button(onClick = { onPlayMedia(movie.mediaKey) }) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Text("Watch")
                                 }
                             } else {
+                                if (selectedId != null) {
+                                    IconButton(onClick = {
+                                        onStreamMedia(selectedId!!, movie.title, movie.remotePath, movie.sizeBytes)
+                                    }) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = "Watch now")
+                                    }
+                                }
                                 IconButton(onClick = { viewModel.queueMovie(movie, startNow = false) }) {
                                     Icon(Icons.Default.Schedule, contentDescription = "Queue for scheduled sync")
                                 }
@@ -241,10 +250,19 @@ fun BrowseScreen(
                                                 )
                                             }
                                             if (badge == MediaSyncBadge.Offline) {
-                                                IconButton(onClick = { onPlayMedia(ep.mediaKey) }) {
-                                                    Icon(Icons.Default.PlayArrow, contentDescription = "Play episode")
+                                                Button(onClick = { onPlayMedia(ep.mediaKey) }) {
+                                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                                    Text("Watch")
                                                 }
                                             } else {
+                                                if (selectedId != null) {
+                                                    IconButton(onClick = {
+                                                        val epLabel = "${series.title} S%02dE%02d · ${ep.title}".format(ep.seasonNumber, ep.episodeNumber)
+                                                        onStreamMedia(selectedId!!, epLabel, ep.remotePath, ep.sizeBytes)
+                                                    }) {
+                                                        Icon(Icons.Default.PlayArrow, contentDescription = "Watch episode now")
+                                                    }
+                                                }
                                                 IconButton(onClick = { viewModel.queueEpisode(series.title, ep, startNow = false) }) {
                                                     Icon(Icons.Default.Schedule, contentDescription = "Queue episode")
                                                 }

@@ -1,9 +1,15 @@
 package com.offlineplayer.core.sync
 
+import android.Manifest
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -75,11 +81,19 @@ class SyncWorker @AssistedInject constructor(
             val credentials = credentialStore.get(server.credentialRef)
             val provider = MediaSourceFactory.create(server, credentials)
 
+            val customSave: (suspend (String, String, File) -> String)? =
+                policy.downloadTreeUri?.takeIf { it.isNotBlank() }?.let { treeUri ->
+                    { fileName, mimeType, sourceFile ->
+                        SafStorageHelper.saveFileToTree(applicationContext, treeUri, fileName, mimeType, sourceFile)
+                    }
+                }
+
             try {
                 val outcome = downloader.download(
                     provider = provider,
                     task = task,
                     minFreeSpaceMb = policy.minFreeSpaceMb,
+                    customSaveAction = customSave,
                     onProgress = { downloaded, total ->
                         downloadDao.updateProgress(task.id, downloaded, total)
                         if (total > 0L) {
@@ -106,6 +120,7 @@ class SyncWorker @AssistedInject constructor(
                     )
                 )
                 downloadDao.updateStatus(task.id, DownloadStatus.COMPLETED.name)
+                postCompletedNotification(task.title, task.mediaKey)
             } catch (ex: IOException) {
                 val status = if (task.retryCount >= MAX_RETRIES) DownloadStatus.FAILED else DownloadStatus.QUEUED
                 downloadDao.recordFailure(task.id, status.name, ex.message ?: "Network or storage error")
@@ -143,10 +158,49 @@ class SyncWorker @AssistedInject constructor(
     private suspend fun cleanupWatched() {
         for (watched in playbackDao.getWatched()) {
             val local = localMediaDao.getByMediaKey(watched.mediaKey) ?: continue
-            runCatching { File(local.localFilePath).delete() }
-            local.toModel(null).subtitlePaths.forEach { path -> runCatching { File(path).delete() } }
+            SafStorageHelper.deletePathOrUri(applicationContext, local.localFilePath)
+            local.toModel(null).subtitlePaths.forEach { path ->
+                SafStorageHelper.deletePathOrUri(applicationContext, path)
+            }
             localMediaDao.deleteByMediaKey(watched.mediaKey)
         }
+    }
+
+    private fun buildOpenAppPendingIntent(
+        requestCode: Int,
+        targetTab: String? = null,
+        playMediaKey: String? = null,
+    ): PendingIntent? {
+        val launchIntent = applicationContext.packageManager
+            .getLaunchIntentForPackage(applicationContext.packageName)
+            ?: return null
+        launchIntent.flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        if (targetTab != null) launchIntent.putExtra(SyncScheduler.EXTRA_TARGET_TAB, targetTab)
+        if (playMediaKey != null) launchIntent.putExtra(SyncScheduler.EXTRA_PLAY_MEDIA_KEY, playMediaKey)
+        return PendingIntent.getActivity(
+            applicationContext,
+            requestCode,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun postCompletedNotification(title: String, mediaKey: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val notification = NotificationCompat.Builder(applicationContext, SyncScheduler.SYNC_NOTIFICATION_CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("Downloaded: $title")
+            .setContentText("Tap to watch offline")
+            .setAutoCancel(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(buildOpenAppPendingIntent(mediaKey.hashCode(), playMediaKey = mediaKey))
+            .build()
+        val manager = applicationContext.getSystemService(NotificationManager::class.java)
+        manager?.notify(mediaKey.hashCode(), notification)
     }
 
     private fun createForegroundInfo(text: String, progress: Int = 0, max: Int = 0): ForegroundInfo {
@@ -157,6 +211,7 @@ class SyncWorker @AssistedInject constructor(
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(buildOpenAppPendingIntent(SyncScheduler.SYNC_NOTIFICATION_ID, targetTab = SyncScheduler.TAB_DOWNLOADS))
             .apply {
                 if (max > 0) setProgress(max, progress, false) else setProgress(0, 0, true)
             }

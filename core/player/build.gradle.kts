@@ -22,6 +22,7 @@ android {
 
 dependencies {
     api(project(":core:model"))
+    api(project(":core:protocols"))
     api(libs.androidx.media3.exoplayer)
     api(libs.androidx.media3.ui)
     api(libs.androidx.media3.session)

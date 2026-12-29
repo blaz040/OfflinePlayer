@@ -59,4 +59,5 @@ data class SyncPolicy(
     val minFreeSpaceMb: Long = 2048L,
     val autoDeleteWatched: Boolean = false,
     val keepNextUnwatchedCount: Int = 3,
+    val downloadTreeUri: String? = null,
 )

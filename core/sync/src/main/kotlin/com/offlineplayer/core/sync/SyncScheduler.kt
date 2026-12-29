@@ -70,5 +70,10 @@ class SyncScheduler @Inject constructor(
         const val IMMEDIATE_SYNC_WORK = "offlineplayer_immediate_sync"
         const val SYNC_NOTIFICATION_CHANNEL = "offlineplayer_sync"
         const val SYNC_NOTIFICATION_ID = 4101
+
+        const val EXTRA_TARGET_TAB = "com.offlineplayer.EXTRA_TARGET_TAB"
+        const val EXTRA_PLAY_MEDIA_KEY = "com.offlineplayer.EXTRA_PLAY_MEDIA_KEY"
+        const val TAB_DOWNLOADS = "downloads"
+        const val TAB_LIBRARY = "library"
     }
 }

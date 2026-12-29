@@ -21,7 +21,8 @@ object DatabaseModule {
             context,
             OfflinePlayerDatabase::class.java,
             "offlineplayer.db",
-        ).build()
+        ).addMigrations(OfflinePlayerDatabase.MIGRATION_1_2)
+            .build()
 
     @Provides
     fun provideServerDao(db: OfflinePlayerDatabase): ServerDao = db.serverDao()

@@ -1,5 +1,8 @@
 package com.offlineplayer.ui.downloads
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,12 +15,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -25,22 +30,39 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.offlineplayer.core.model.DownloadStatus
 import com.offlineplayer.core.model.DownloadTask
 import com.offlineplayer.core.model.SyncPolicy
+import com.offlineplayer.core.sync.SafStorageHelper
 import com.offlineplayer.ui.common.formatBytes
 
 @Composable
-fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
+fun DownloadsScreen(
+    onPlayMedia: (String) -> Unit,
+    viewModel: DownloadsViewModel = hiltViewModel(),
+) {
+    val context = LocalContext.current
     val tasks by viewModel.tasks.collectAsState()
     val policy by viewModel.policy.collectAsState()
+
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            runCatching { context.contentResolver.takePersistableUriPermission(uri, flags) }
+            viewModel.updatePolicy(policy.copy(downloadTreeUri = uri.toString()))
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -54,6 +76,8 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
             BatteryPolicyCard(
                 policy = policy,
                 onChange = viewModel::updatePolicy,
+                onPickFolder = { folderPicker.launch(null) },
+                onResetFolder = { viewModel.updatePolicy(policy.copy(downloadTreeUri = null)) },
                 onSyncNow = viewModel::syncNow,
                 onCleanupWatched = viewModel::cleanupWatched,
             )
@@ -72,6 +96,7 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
             items(tasks, key = { it.id }) { task ->
                 DownloadTaskCard(
                     task = task,
+                    onWatch = { onPlayMedia(task.mediaKey) },
                     onPause = { viewModel.pause(task.id) },
                     onResume = { viewModel.resume(task.id) },
                     onCancel = { viewModel.cancel(task.id) },
@@ -85,6 +110,8 @@ fun DownloadsScreen(viewModel: DownloadsViewModel = hiltViewModel()) {
 private fun BatteryPolicyCard(
     policy: SyncPolicy,
     onChange: (SyncPolicy) -> Unit,
+    onPickFolder: () -> Unit,
+    onResetFolder: () -> Unit,
     onSyncNow: () -> Unit,
     onCleanupWatched: () -> Unit,
 ) {
@@ -93,6 +120,27 @@ private fun BatteryPolicyCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Download Folder", style = MaterialTheme.typography.titleMedium)
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.FolderOpen, contentDescription = null)
+                Text(
+                    SafStorageHelper.friendlyFolderName(policy.downloadTreeUri),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 8.dp),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onPickFolder) { Text("Choose Folder") }
+                if (!policy.downloadTreeUri.isNullOrBlank()) {
+                    TextButton(onClick = onResetFolder) { Text("Reset") }
+                }
+            }
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+
             Text("Battery-First Scheduler", style = MaterialTheme.typography.titleMedium)
             ToggleRow("Enable scheduled sync", policy.enabled) { onChange(policy.copy(enabled = it)) }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -128,6 +176,7 @@ private fun ToggleRow(label: String, checked: Boolean, onCheckedChange: (Boolean
 @Composable
 private fun DownloadTaskCard(
     task: DownloadTask,
+    onWatch: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onCancel: () -> Unit,
@@ -154,6 +203,13 @@ private fun DownloadTaskCard(
                     }
                 }
                 when (task.status) {
+                    DownloadStatus.COMPLETED -> {
+                        Button(onClick = onWatch) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Text("Watch")
+                        }
+                    }
+
                     DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING -> {
                         IconButton(onClick = onPause) { Icon(Icons.Default.Pause, contentDescription = "Pause") }
                     }

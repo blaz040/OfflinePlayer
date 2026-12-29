@@ -13,6 +13,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,11 +26,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.offlineplayer.core.sync.SyncScheduler
 import com.offlineplayer.ui.browse.BrowseScreen
 import com.offlineplayer.ui.downloads.DownloadsScreen
 import com.offlineplayer.ui.library.LibraryScreen
 import com.offlineplayer.ui.player.PlayerScreen
+import com.offlineplayer.ui.player.RemoteStreamRequest
+import com.offlineplayer.ui.player.StreamRequestStore
 import com.offlineplayer.ui.servers.ServersScreen
+
+sealed interface LaunchAction {
+    data class OpenTab(val tab: String) : LaunchAction
+    data class PlayOffline(val mediaKey: String) : LaunchAction
+}
 
 private enum class TopTab(val route: String, val label: String, val icon: ImageVector) {
     Library("library", "Library", Icons.Default.VideoLibrary),
@@ -39,11 +48,42 @@ private enum class TopTab(val route: String, val label: String, val icon: ImageV
 }
 
 @Composable
-fun OfflinePlayerApp() {
+fun OfflinePlayerApp(
+    streamRequestStore: StreamRequestStore,
+    launchAction: LaunchAction?,
+    onLaunchActionHandled: () -> Unit,
+) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val showBottomBar = currentRoute?.startsWith("player/") != true
+    val showBottomBar = currentRoute?.startsWith("player/") != true && currentRoute?.startsWith("stream/") != true
+
+    LaunchedEffect(launchAction) {
+        when (launchAction) {
+            is LaunchAction.OpenTab -> {
+                val route = if (launchAction.tab == SyncScheduler.TAB_DOWNLOADS) {
+                    TopTab.Downloads.route
+                } else {
+                    TopTab.Library.route
+                }
+                navController.navigate(route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = true
+                }
+                onLaunchActionHandled()
+            }
+
+            is LaunchAction.PlayOffline -> {
+                navController.navigate("player/${Uri.encode(launchAction.mediaKey)}") {
+                    launchSingleTop = true
+                }
+                onLaunchActionHandled()
+            }
+
+            null -> Unit
+        }
+    }
 
     Scaffold(
         containerColor = Color.Black,
@@ -90,10 +130,25 @@ fun OfflinePlayerApp() {
                     onPlayMedia = { mediaKey ->
                         navController.navigate("player/${Uri.encode(mediaKey)}")
                     },
+                    onStreamMedia = { serverId, title, remotePath, sizeBytes ->
+                        val streamId = streamRequestStore.put(
+                            RemoteStreamRequest(
+                                serverId = serverId,
+                                title = title,
+                                remotePath = remotePath,
+                                sizeBytes = sizeBytes,
+                            )
+                        )
+                        navController.navigate("stream/${Uri.encode(streamId)}")
+                    },
                 )
             }
             composable(TopTab.Downloads.route) {
-                DownloadsScreen()
+                DownloadsScreen(
+                    onPlayMedia = { mediaKey ->
+                        navController.navigate("player/${Uri.encode(mediaKey)}")
+                    },
+                )
             }
             composable(TopTab.Servers.route) {
                 ServersScreen()
@@ -105,6 +160,18 @@ fun OfflinePlayerApp() {
                 val encoded = backStack.arguments?.getString("mediaKey").orEmpty()
                 PlayerScreen(
                     mediaKey = Uri.decode(encoded),
+                    streamId = null,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                route = "stream/{streamId}",
+                arguments = listOf(navArgument("streamId") { type = NavType.StringType }),
+            ) { backStack ->
+                val encoded = backStack.arguments?.getString("streamId").orEmpty()
+                PlayerScreen(
+                    mediaKey = null,
+                    streamId = Uri.decode(encoded),
                     onBack = { navController.popBackStack() },
                 )
             }

@@ -30,6 +30,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.documentfile)
     api(libs.androidx.work.runtime.ktx)
 
     implementation(libs.hilt.android)

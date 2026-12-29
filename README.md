@@ -18,18 +18,18 @@ Lightweight, **battery-first** Android app for selectively syncing movies, indiv
 - **Phase 4 (Next):** Jellyfin watched-state sync-back and smart rules ("keep next N unwatched").
 - **Phase 5:** Battery profiling (Battery Historian / Perfetto), Doze verification, and signed release APK.
 
-## Download & Install (v0.1.0)
+## Download & Install (v0.2.0)
 
 Signed, R8-minified release APK (**12 MB**, Android 8.0+ / API 26+, includes `libffmpegJNI.so` for all 4 ABIs):
 
-- **Nextcloud (phone sync):** `Apps/OfflinePlayer-v0.1.0.apk`
-- **Local repo release folder:** `releases/OfflinePlayer-v0.1.0.apk` (gitignored)
+- **Nextcloud (phone sync):** `Apps/OfflinePlayer-v0.2.0.apk`
+- **Local repo release folder:** `releases/OfflinePlayer-v0.2.0.apk` (gitignored)
 - **GitHub Actions CI:** `.github/workflows/build-apk.yml` builds downloadable APK artifacts automatically on every push to `master` or `v*` tag.
 
-To install directly on a connected phone via ADB:
+To install directly on a connected phone via ADB (upgrades cleanly over `v0.1.0`):
 
 ```bash
-adb install -r releases/OfflinePlayer-v0.1.0.apk
+adb install -r releases/OfflinePlayer-v0.2.0.apk
 ```
 
 ## Build & Test
