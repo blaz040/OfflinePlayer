@@ -15,7 +15,7 @@ Deliver **OfflinePlayer v0.2.0** across **Android**, **Linux Desktop (x64)**, an
 
 ## Next Exact Step
 
-Launch the desktop app (`offlineplayer` or from the app launcher on Linux; `OfflinePlayer.vbs` after unzipping on Windows), install `OfflinePlayer-v0.2.0.apk` on Android, and test live servers. When ready, run `git push origin master` to trigger both `.github/workflows/build-apk.yml` and `.github/workflows/build-desktop.yml`.
+Download **OfflinePlayer v0.2.0** from https://github.com/blaz040/OfflinePlayer/releases/tag/v0.2.0 (Android APK, Linux x64 `.tar.gz`, Windows x64 `.zip`, plus native `.deb`/`.msi` attached by CI) and test live servers.
 
 ## Agent Swarm Status
 
@@ -41,9 +41,11 @@ Launch the desktop app (`offlineplayer` or from the app launcher on Linux; `Offl
     - Android: `/data/hdd/NextCloud/Apps/OfflinePlayer-v0.2.0.apk` (12 MB)
   - Added `.github/workflows/build-desktop.yml` (native `.deb`/`.tar.gz` on Linux and `.msi`/`.zip` on Windows)
 
+- [x] GitHub Release **v0.2.0** published to https://github.com/blaz040/OfflinePlayer/releases/tag/v0.2.0 (`OfflinePlayer-v0.2.0.apk`, `OfflinePlayer-v0.2.0-linux-x64.tar.gz`, `OfflinePlayer-v0.2.0-windows-x64.zip`, `SHA256SUMS.txt`)
+
 ## Open Blockers and Decisions
 
-- **Git push pending:** Commits are local-only on `master` (earlier `git push` permission was denied). Push manually when ready to trigger Android & Desktop CI builds.
+- None — `master` and tag `v0.2.0` are synced with `origin` (`blaz040/OfflinePlayer`). Native `.deb` and `.msi` installers are built and attached automatically on tags by `.github/workflows/build-desktop.yml`.
 
 ## Resume Checklist
 

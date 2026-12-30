@@ -20,6 +20,9 @@ Lightweight, **battery-first** Android app for selectively syncing movies, indiv
 
 ## Download & Install (v0.2.0)
 
+**GitHub Releases (recommended for any computer or phone):**  
+https://github.com/blaz040/OfflinePlayer/releases/tag/v0.2.0
+
 ### Android APK
 Signed, R8-minified release APK (**12 MB**, Android 8.0+ / API 26+, includes `libffmpegJNI.so` for all 4 ABIs):
 
