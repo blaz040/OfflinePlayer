@@ -46,6 +46,7 @@ import com.offlineplayer.core.model.MediaType
 import com.offlineplayer.ui.common.formatBytes
 import com.offlineplayer.ui.common.formatDuration
 import com.offlineplayer.ui.common.openInExternalPlayer
+import com.offlineplayer.update.UpdateState
 
 @Composable
 fun LibraryScreen(
@@ -54,6 +55,7 @@ fun LibraryScreen(
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
     val totalUsed = items.sumOf { it.sizeBytes }
     var searchQuery by remember { mutableStateOf("") }
     val expandedSeries = remember { mutableStateMapOf<String, Boolean>() }
@@ -63,12 +65,38 @@ fun LibraryScreen(
             .fillMaxSize()
             .padding(16.dp),
     ) {
-        Text("Offline Library", style = MaterialTheme.typography.headlineSmall)
+        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Offline Library", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            Text(
+                viewModel.appVersionLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         Text(
             "${items.size} item(s) · ${formatBytes(totalUsed)} stored locally",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        (updateState as? UpdateState.UpdateAvailable)?.let { avail ->
+            Spacer(Modifier.height(8.dp))
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Update v${avail.info.versionName} available",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(onClick = { viewModel.downloadUpdate(avail.info) }) { Text("Update") }
+                }
+            }
+        }
         Spacer(Modifier.height(10.dp))
 
         if (items.isEmpty()) {

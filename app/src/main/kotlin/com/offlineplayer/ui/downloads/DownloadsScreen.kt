@@ -44,6 +44,9 @@ import com.offlineplayer.core.model.DownloadTask
 import com.offlineplayer.core.model.SyncPolicy
 import com.offlineplayer.core.sync.SafStorageHelper
 import com.offlineplayer.ui.common.formatBytes
+import com.offlineplayer.update.ReleaseUpdateInfo
+import com.offlineplayer.update.UpdateState
+import java.io.File
 
 @Composable
 fun DownloadsScreen(
@@ -53,6 +56,7 @@ fun DownloadsScreen(
     val context = LocalContext.current
     val tasks by viewModel.tasks.collectAsState()
     val policy by viewModel.policy.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree(),
@@ -80,6 +84,17 @@ fun DownloadsScreen(
                 onResetFolder = { viewModel.updatePolicy(policy.copy(downloadTreeUri = null)) },
                 onSyncNow = viewModel::syncNow,
                 onCleanupWatched = viewModel::cleanupWatched,
+            )
+            Spacer(Modifier.height(10.dp))
+            AppUpdateCard(
+                versionName = viewModel.currentVersionName,
+                versionCode = viewModel.currentVersionCode,
+                policy = policy,
+                updateState = updateState,
+                onChangePolicy = viewModel::updatePolicy,
+                onCheck = viewModel::checkForUpdates,
+                onDownload = viewModel::downloadUpdate,
+                onInstall = viewModel::retryInstall,
             )
             Spacer(Modifier.height(8.dp))
             Text("Download Queue (${tasks.size})", style = MaterialTheme.typography.titleMedium)
@@ -160,6 +175,87 @@ private fun BatteryPolicyCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onSyncNow) { Text("Sync Now") }
                 OutlinedButton(onClick = onCleanupWatched) { Text("Clean Watched") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppUpdateCard(
+    versionName: String,
+    versionCode: Int,
+    policy: SyncPolicy,
+    updateState: UpdateState,
+    onChangePolicy: (SyncPolicy) -> Unit,
+    onCheck: () -> Unit,
+    onDownload: (ReleaseUpdateInfo) -> Unit,
+    onInstall: (ReleaseUpdateInfo, File) -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("App Version & Updates", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Installed: OfflinePlayer v$versionName (build $versionCode)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            when (updateState) {
+                UpdateState.Idle -> Unit
+                UpdateState.Checking -> Text("Checking GitHub releases...", style = MaterialTheme.typography.bodySmall)
+                is UpdateState.UpToDate -> Text(
+                    "You are on the latest version.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                is UpdateState.UpdateAvailable -> {
+                    Text(
+                        "Update available: v${updateState.info.versionName} (${formatBytes(updateState.info.apkSizeBytes)})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Button(onClick = { onDownload(updateState.info) }) { Text("Download & Install") }
+                }
+                is UpdateState.Downloading -> {
+                    Text(
+                        "Downloading v${updateState.info.versionName}: ${formatBytes(updateState.downloadedBytes)} / ${formatBytes(updateState.totalBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    LinearProgressIndicator(progress = { updateState.progress }, modifier = Modifier.fillMaxWidth())
+                }
+                is UpdateState.ReadyToInstall -> {
+                    Text("v${updateState.info.versionName} ready to install.", style = MaterialTheme.typography.bodySmall)
+                    Button(onClick = { onInstall(updateState.info, updateState.apkFile) }) { Text("Install Update") }
+                }
+                is UpdateState.InstallPermissionNeeded -> {
+                    Text(
+                        "Enable 'Install unknown apps' for OfflinePlayer, then tap Install.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                    )
+                    Button(onClick = { onInstall(updateState.info, updateState.apkFile) }) { Text("Install Update") }
+                }
+                is UpdateState.Error -> Text(
+                    "Update error: ${updateState.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            ToggleRow("Auto-check for updates", policy.autoCheckUpdates) {
+                onChangePolicy(policy.copy(autoCheckUpdates = it))
+            }
+            ToggleRow("Auto-download & install updates", policy.autoDownloadUpdates) {
+                onChangePolicy(policy.copy(autoDownloadUpdates = it))
+            }
+            OutlinedButton(
+                onClick = onCheck,
+                enabled = updateState !is UpdateState.Checking && updateState !is UpdateState.Downloading,
+            ) {
+                Text("Check for Updates")
             }
         }
     }

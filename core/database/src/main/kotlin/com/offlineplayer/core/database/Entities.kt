@@ -165,6 +165,8 @@ data class SyncPolicyEntity(
     val autoDeleteWatched: Boolean,
     val keepNextUnwatchedCount: Int,
     val downloadTreeUri: String? = null,
+    val autoCheckUpdates: Boolean = true,
+    val autoDownloadUpdates: Boolean = false,
 ) {
     fun toModel(): SyncPolicy = SyncPolicy(
         enabled = enabled,
@@ -177,6 +179,8 @@ data class SyncPolicyEntity(
         autoDeleteWatched = autoDeleteWatched,
         keepNextUnwatchedCount = keepNextUnwatchedCount,
         downloadTreeUri = downloadTreeUri,
+        autoCheckUpdates = autoCheckUpdates,
+        autoDownloadUpdates = autoDownloadUpdates,
     )
 
     companion object {
@@ -192,6 +196,8 @@ data class SyncPolicyEntity(
             autoDeleteWatched = model.autoDeleteWatched,
             keepNextUnwatchedCount = model.keepNextUnwatchedCount,
             downloadTreeUri = model.downloadTreeUri,
+            autoCheckUpdates = model.autoCheckUpdates,
+            autoDownloadUpdates = model.autoDownloadUpdates,
         )
     }
 }

@@ -60,4 +60,6 @@ data class SyncPolicy(
     val autoDeleteWatched: Boolean = false,
     val keepNextUnwatchedCount: Int = 3,
     val downloadTreeUri: String? = null,
+    val autoCheckUpdates: Boolean = true,
+    val autoDownloadUpdates: Boolean = false,
 )

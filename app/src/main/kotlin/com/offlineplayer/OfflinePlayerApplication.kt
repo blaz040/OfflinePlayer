@@ -11,6 +11,7 @@ import com.offlineplayer.core.database.SyncPolicyEntity
 import com.offlineplayer.core.model.SyncPolicy
 import com.offlineplayer.core.protocols.CryptoProviderSetup
 import com.offlineplayer.core.sync.SyncScheduler
+import com.offlineplayer.update.AppUpdater
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,9 @@ class OfflinePlayerApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var syncScheduler: SyncScheduler
+
+    @Inject
+    lateinit var appUpdater: AppUpdater
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -53,6 +57,9 @@ class OfflinePlayerApplication : Application(), Configuration.Provider {
                 existing.toModel()
             }
             syncScheduler.applyPolicy(policy)
+            if (policy.autoCheckUpdates) {
+                appUpdater.checkIfDue(autoDownload = policy.autoDownloadUpdates)
+            }
         }
     }
 

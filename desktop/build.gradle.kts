@@ -43,7 +43,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi)
             packageName = "OfflinePlayer"
-            packageVersion = "0.2.0"
+            packageVersion = "0.3.0"
             description = "Lightweight battery-first offline media sync and player"
             vendor = "OfflinePlayer"
 

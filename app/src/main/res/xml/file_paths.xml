@@ -2,4 +2,5 @@
 <paths>
     <external-files-path name="offline_movies" path="." />
     <files-path name="internal_media" path="." />
+    <cache-path name="apk_updates" path="updates/" />
 </paths>

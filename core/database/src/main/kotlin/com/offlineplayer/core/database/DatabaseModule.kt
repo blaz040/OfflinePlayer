@@ -21,7 +21,10 @@ object DatabaseModule {
             context,
             OfflinePlayerDatabase::class.java,
             "offlineplayer.db",
-        ).addMigrations(OfflinePlayerDatabase.MIGRATION_1_2)
+        ).addMigrations(
+            OfflinePlayerDatabase.MIGRATION_1_2,
+            OfflinePlayerDatabase.MIGRATION_2_3,
+        )
             .build()
 
     @Provides

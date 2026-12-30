@@ -13,7 +13,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         LocalMediaEntity::class,
         PlaybackProgressEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class OfflinePlayerDatabase : RoomDatabase() {
@@ -27,6 +27,13 @@ abstract class OfflinePlayerDatabase : RoomDatabase() {
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE sync_policy ADD COLUMN downloadTreeUri TEXT")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE sync_policy ADD COLUMN autoCheckUpdates INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE sync_policy ADD COLUMN autoDownloadUpdates INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

@@ -18,20 +18,22 @@ Lightweight, **battery-first** Android app for selectively syncing movies, indiv
 - **Phase 4 (Next):** Jellyfin watched-state sync-back and smart rules ("keep next N unwatched").
 - **Phase 5:** Battery profiling (Battery Historian / Perfetto), Doze verification, and signed release APK.
 
-## Download & Install (v0.2.0)
+## Download & Install (v0.3.0)
 
-**GitHub Releases (recommended for any computer or phone):**  
-https://github.com/blaz040/OfflinePlayer/releases/tag/v0.2.0
+**Public repository & GitHub Releases (recommended for any computer or phone):**  
+https://github.com/blaz040/OfflinePlayer/releases
 
-### Android APK
+### Android APK (with In-App Auto-Updater)
 Signed, R8-minified release APK (**12 MB**, Android 8.0+ / API 26+, includes `libffmpegJNI.so` for all 4 ABIs):
 
-- **Nextcloud (phone sync):** `Apps/OfflinePlayer-v0.2.0.apk`
-- **Local repo release folder:** `releases/OfflinePlayer-v0.2.0.apk` (gitignored)
-- **GitHub Actions CI:** `.github/workflows/build-apk.yml`
+- **Latest Release / Auto-Update:** https://github.com/blaz040/OfflinePlayer/releases/latest
+- **Nextcloud (phone sync):** `Apps/OfflinePlayer-v0.3.0.apk`
+- **Local repo release folder:** `releases/OfflinePlayer-v0.3.0.apk` (gitignored)
+- **GitHub Actions CI:** `.github/workflows/build-apk.yml` automatically signs every build with the repo's release keystore secrets, uploads it as an Actions Artifact, and publishes `OfflinePlayer-v<version>.apk` + `update-manifest.json` to `ci-latest` (on `master` push) and `v*` releases (on tags).
+- **In-app updates:** Shows the installed version in **Library** and **Sync -> App Version & Updates**, checks GitHub automatically (max once every 12h), and downloads/installs updates in place with optional auto-download.
 
 ```bash
-adb install -r releases/OfflinePlayer-v0.2.0.apk
+adb install -r releases/OfflinePlayer-v0.3.0.apk
 ```
 
 ### Desktop — Linux (x64)
