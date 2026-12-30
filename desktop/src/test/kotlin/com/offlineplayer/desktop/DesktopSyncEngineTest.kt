@@ -1,5 +1,6 @@
 package com.offlineplayer.desktop
 
+import com.offlineplayer.core.model.CatalogMovie
 import com.offlineplayer.core.model.ConnectionTestResult
 import com.offlineplayer.core.model.DownloadTask
 import com.offlineplayer.core.model.MediaType
@@ -128,6 +129,45 @@ class DesktopSyncEngineTest {
                 partPath = File(dlDir, "t2.part").absolutePath, finalPath = File(dlDir, "big.mkv").absolutePath,
             )
             engine.downloadTask(provider, task, minFreeSpaceMb = 500L)
+        } finally {
+            engine.close()
+        }
+    }
+
+    @Test
+    fun removesCompletedDownloadFromQueueAfterSyncPass() = runTest {
+        val store = DesktopStateStore(tempFolder.newFolder("cfg3"))
+        val dlDir = tempFolder.newFolder("dl3")
+        val srv = ServerConfig("s1", "Srv", ProtocolType.SFTP, "127.0.0.1", credentialRef = "c1")
+        val bytes = "COMPLETED_MOVIE".toByteArray()
+        val provider = FakeProvider(srv, mapOf("/movies/done.mkv" to bytes))
+        val engine = DesktopSyncEngine(
+            store = store,
+            providerFactory = { _, _ -> provider },
+            freeSpaceProvider = { 10_000L * 1024L * 1024L },
+            acPowerCheck = { true },
+            notifier = { _, _ -> },
+        )
+        try {
+            engine.setDownloadDir(dlDir)
+            engine.saveServer(srv, com.offlineplayer.core.model.ServerCredentials(password = "pw"))
+            engine.enqueueMovie(
+                serverId = "s1",
+                movie = CatalogMovie(
+                    mediaKey = "m-done",
+                    title = "Done Movie",
+                    remotePath = "/movies/done.mkv",
+                    sizeBytes = bytes.size.toLong(),
+                ),
+                startNow = false,
+            )
+            assertEquals(1, engine.tasks.value.size)
+
+            engine.runSyncPass()
+
+            assertEquals(1, engine.localMedia.value.size)
+            assertTrue(engine.tasks.value.isEmpty())
+            assertTrue(store.loadState().tasks.isEmpty())
         } finally {
             engine.close()
         }

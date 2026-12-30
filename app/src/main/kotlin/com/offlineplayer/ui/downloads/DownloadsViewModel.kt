@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.offlineplayer.core.database.DownloadDao
 import com.offlineplayer.core.database.SyncPolicyDao
 import com.offlineplayer.core.database.SyncPolicyEntity
+import com.offlineplayer.core.model.DownloadStatus
 import com.offlineplayer.core.model.DownloadTask
 import com.offlineplayer.core.model.SyncPolicy
 import com.offlineplayer.core.sync.DownloadQueueManager
@@ -31,7 +32,7 @@ class DownloadsViewModel @Inject constructor(
 ) : ViewModel() {
 
     val tasks: StateFlow<List<DownloadTask>> = downloadDao.observeAll()
-        .map { list -> list.map { it.toModel() } }
+        .map { list -> list.map { it.toModel() }.filter { it.status != DownloadStatus.COMPLETED } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val policy: StateFlow<SyncPolicy> = syncPolicyDao.observe()

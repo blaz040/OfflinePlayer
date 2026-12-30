@@ -1,37 +1,39 @@
 ---
-updated: 2026-12-30T11:46:00Z
+updated: 2026-12-30T18:50:00Z
 machine: pharloom
 branch: master
-commit: 6825fb0
+commit: 2d9a2ba
 overall_status: done
-active_phase: Release v0.3.0 + One-Command Linux Installer (curl | bash)
+active_phase: Release v0.3.1 (Auto-Remove Completed Downloads from Queue)
 ---
 
 # Swarm Status
 
 ## Current Goal
 
-Provide a public GitHub repository (`blaz040/OfflinePlayer`) with CI-signed Android APKs powering the phone's in-app auto-updater (`v0.3.0`), plus a one-command `curl | bash` Linux x86_64 installer (`scripts/install-linux.sh`).
+Ensure completed downloads are removed from the download queue immediately on both **Android** and **Desktop** (`v0.3.1`, `versionCode = 4`), while remaining in the Offline Library and posting clickable completion notifications.
 
 ## Next Exact Step
 
-Install on Linux with `curl -fsSL https://raw.githubusercontent.com/blaz040/OfflinePlayer/master/scripts/install-linux.sh | bash` and install `OfflinePlayer-v0.3.0.apk` on Android from https://github.com/blaz040/OfflinePlayer/releases/tag/v0.3.0.
+Update your phone via **Sync → Check for Updates** (fetches `v0.3.1` from GitHub CI automatically) and update Linux via `curl -fsSL https://raw.githubusercontent.com/blaz040/OfflinePlayer/master/scripts/install-linux.sh | bash` once the `v0.3.1` CI workflow completes.
 
 ## Agent Swarm Status
 
 | Agent / Role | Model | Status | Branch / Worktree | Owned Files | Current Task | Last Checkpoint | Next Action |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| linux-installer | Orchestrator (Neon) | done | master | `scripts/install-linux.sh`, `.github/workflows/build-desktop.yml`, `README.md` | One-command `curl \| bash` Linux installer + CI tarball upload | Verified with `bash -n` + live install test | Done |
-| updater-v0.3.0 | Orchestrator (Neon) | done | master | `:core:model`, `:core:database`, `:app`, `.github/workflows/build-apk.yml` | Public repo, CI keystore secrets, `AppUpdater`, Room `v2->v3`, UI version/update controls | `6825fb0`, 22/22 tests pass | Done |
-| desktop-compose | Orchestrator (Neon) | done | master | `:desktop`, `.github/workflows/build-desktop.yml` | Linux & Windows Compose Desktop apps | `1669ef2` | Done |
+| queue-cleanup-v0.3.1 | Orchestrator (Neon) | done | master | `:core:database`, `:core:sync`, `:app`, `:desktop` | Auto-delete completed tasks from queue + legacy cleanup + unit test | 23/23 tests pass; signed `v0.3.1` APK built | Push & tag `v0.3.1` |
+| linux-installer | Orchestrator (Neon) | done | master | `scripts/install-linux.sh`, `.github/workflows/build-desktop.yml` | One-command `curl \| bash` Linux installer | `2d9a2ba` | Done |
+| updater-v0.3.0 | Orchestrator (Neon) | done | master | `:app`, `.github/workflows/build-apk.yml` | Public repo, CI keystore secrets, `AppUpdater` | `6825fb0` | Done |
 
 ## Completed Milestones
 
-- [x] Switched `blaz040/OfflinePlayer` repository visibility to **PUBLIC**
-- [x] Stored release keystore & passwords in encrypted GitHub Actions Secrets
-- [x] Android **v0.3.0** (`versionCode = 3`): in-app GitHub auto-updater, version display, Room `v2 -> v3`, signed CI builds + `update-manifest.json`
-- [x] Desktop **v0.3.0**: native `.deb` & `.msi` built & attached by CI + `OfflinePlayer-v0.3.0-linux-x64.tar.gz` uploaded for `curl | bash` installer
-- [x] Added `scripts/install-linux.sh` (`--version`, `--uninstall`, zero `jq`/`python3` deps) and updated `.github/workflows/build-desktop.yml` to always attach `.tar.gz` + `.zip` on tags
+- [x] Switched `blaz040/OfflinePlayer` to **PUBLIC** with encrypted signing secrets in GitHub Actions
+- [x] Android **v0.3.0**: in-app GitHub auto-updater, version display, signed CI APK + `update-manifest.json`
+- [x] Linux one-command `curl | bash` installer (`scripts/install-linux.sh`) verified live end-to-end
+- [x] **v0.3.1 (`versionCode = 4`)**:
+  - Android `SyncWorker` now calls `downloadDao.deleteById(task.id)` on completion; `OfflinePlayerApplication` calls `downloadDao.deleteCompleted()` on startup; `DownloadsViewModel` filters out `COMPLETED`
+  - Desktop `DesktopSyncEngine` strips legacy `COMPLETED` tasks on load and removes finished tasks from `tasks` immediately after saving to `localMedia`
+  - Added `DesktopSyncEngineTest.removesCompletedDownloadFromQueueAfterSyncPass` (**23/23 unit tests passed**)
 
 ## Open Blockers and Decisions
 

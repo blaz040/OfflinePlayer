@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.os.Build
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.offlineplayer.core.database.DownloadDao
 import com.offlineplayer.core.database.SyncPolicyDao
 import com.offlineplayer.core.database.SyncPolicyEntity
 import com.offlineplayer.core.model.SyncPolicy
@@ -24,6 +25,9 @@ class OfflinePlayerApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
+
+    @Inject
+    lateinit var downloadDao: DownloadDao
 
     @Inject
     lateinit var syncPolicyDao: SyncPolicyDao
@@ -50,6 +54,7 @@ class OfflinePlayerApplication : Application(), Configuration.Provider {
 
     private fun seedDefaultSyncPolicy() {
         appScope.launch {
+            downloadDao.deleteCompleted()
             val existing = syncPolicyDao.get()
             val policy = if (existing == null) {
                 SyncPolicy().also { syncPolicyDao.upsert(SyncPolicyEntity.fromModel(it)) }

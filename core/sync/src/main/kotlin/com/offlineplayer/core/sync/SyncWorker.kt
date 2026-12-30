@@ -119,7 +119,7 @@ class SyncWorker @AssistedInject constructor(
                         remoteItemId = task.remoteItemId,
                     )
                 )
-                downloadDao.updateStatus(task.id, DownloadStatus.COMPLETED.name)
+                downloadDao.deleteById(task.id)
                 postCompletedNotification(task.title, task.mediaKey)
             } catch (ex: IOException) {
                 val status = if (task.retryCount >= MAX_RETRIES) DownloadStatus.FAILED else DownloadStatus.QUEUED

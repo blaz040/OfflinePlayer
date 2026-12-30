@@ -47,7 +47,9 @@ class DesktopSyncEngine(
 
     private val initial = store.loadState()
     val servers: StateFlow<List<ServerConfig>> = MutableStateFlow(initial.servers)
-    val tasks: StateFlow<List<DownloadTask>> = MutableStateFlow(initial.tasks)
+    val tasks: StateFlow<List<DownloadTask>> = MutableStateFlow(
+        initial.tasks.filterNot { it.status == DownloadStatus.COMPLETED }
+    )
     val localMedia: StateFlow<List<LocalMediaItem>> = MutableStateFlow(initial.localMedia)
     val policy: StateFlow<SyncPolicy> = MutableStateFlow(initial.policy)
     val downloadDir: StateFlow<File> = MutableStateFlow(
@@ -336,14 +338,7 @@ class DesktopSyncEngine(
                     )
                     (localMedia as MutableStateFlow).value =
                         listOf(item) + localMedia.value.filterNot { it.mediaKey == item.mediaKey }
-                    updateTask(current.id) {
-                        it.copy(
-                            status = DownloadStatus.COMPLETED,
-                            downloadedBytes = outcome.second,
-                            totalBytes = outcome.second,
-                            updatedAtEpochMs = System.currentTimeMillis(),
-                        )
-                    }
+                    (tasks as MutableStateFlow).value = tasks.value.filterNot { it.id == current.id }
                     persist()
                     notifier("Downloaded: ${current.title}", "Ready to watch offline")
                 } catch (ce: CancellationException) {
