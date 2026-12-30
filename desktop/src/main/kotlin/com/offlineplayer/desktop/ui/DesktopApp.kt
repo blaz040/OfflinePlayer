@@ -63,6 +63,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,7 +90,10 @@ import com.offlineplayer.core.model.ServerCredentials
 import com.offlineplayer.core.model.SyncPolicy
 import com.offlineplayer.desktop.DesktopPlatform
 import com.offlineplayer.desktop.DesktopPlayerLauncher
+import com.offlineplayer.desktop.DesktopReleaseUpdateInfo
 import com.offlineplayer.desktop.DesktopSyncEngine
+import com.offlineplayer.desktop.DesktopUpdateState
+import com.offlineplayer.desktop.DesktopUpdater
 import com.offlineplayer.desktop.LocalRangeStreamProxy
 import kotlinx.coroutines.launch
 import java.io.File
@@ -107,14 +111,27 @@ private enum class DesktopTab(val label: String, val icon: ImageVector) {
 fun OfflinePlayerDesktopApp(
     engine: DesktopSyncEngine,
     streamProxy: LocalRangeStreamProxy,
+    updater: DesktopUpdater,
+    onRequestExit: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(DesktopTab.Library) }
     val tasks by engine.tasks.collectAsState()
+    val policy by engine.policy.collectAsState()
     val statusMessage by engine.statusMessage.collectAsState()
     val isSyncing by engine.isSyncing.collectAsState()
+    val updateState by updater.state.collectAsState()
     val activeQueueCount = tasks.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.DOWNLOADING }
+    val hasUpdateNotice = updateState is DesktopUpdateState.UpdateAvailable ||
+        updateState is DesktopUpdateState.ReadyToInstall
     var banner by remember { mutableStateOf<String?>(null) }
+    var dismissedUpdateTag by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        if (policy.autoCheckUpdates) {
+            updater.checkIfDue(autoDownload = policy.autoDownloadUpdates)
+        }
+    }
 
     val shownMessage = banner ?: statusMessage
 
@@ -137,6 +154,10 @@ fun OfflinePlayerDesktopApp(
                             BadgedBox(badge = { Badge { Text("$activeQueueCount") } }) {
                                 Icon(tab.icon, contentDescription = tab.label)
                             }
+                        } else if (tab == DesktopTab.Sync && hasUpdateNotice) {
+                            BadgedBox(badge = { Badge() }) {
+                                Icon(tab.icon, contentDescription = tab.label)
+                            }
                         } else {
                             Icon(tab.icon, contentDescription = tab.label)
                         }
@@ -148,9 +169,76 @@ fun OfflinePlayerDesktopApp(
             if (isSyncing) {
                 CircularProgressIndicator(modifier = Modifier.padding(12.dp).width(22.dp).height(22.dp), strokeWidth = 2.dp)
             }
+            Text(
+                "v${updater.currentVersion}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
         }
 
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            when (val uState = updateState) {
+                is DesktopUpdateState.UpdateAvailable -> {
+                    if (dismissedUpdateTag != uState.info.tagName) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "Update v${uState.info.versionName} available (${formatBytes(uState.info.assetSizeBytes)})",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(onClick = { scope.launch { updater.downloadUpdate(uState.info) } }) {
+                                    Text("Download")
+                                }
+                                TextButton(onClick = { dismissedUpdateTag = uState.info.tagName }) {
+                                    Text("Dismiss")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is DesktopUpdateState.ReadyToInstall -> {
+                    val key = "ready:${uState.info.tagName}"
+                    if (dismissedUpdateTag != key) {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "OfflinePlayer v${uState.info.versionName} ready to install.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Button(onClick = { updater.applyUpdate(uState, onRequestExit) }) {
+                                    Text(readyInstallActionLabel(uState))
+                                }
+                                TextButton(onClick = { dismissedUpdateTag = key }) {
+                                    Text("Dismiss")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> Unit
+            }
+
             shownMessage?.let { msg ->
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -196,6 +284,8 @@ fun OfflinePlayerDesktopApp(
 
                     DesktopTab.Sync -> SyncPane(
                         engine = engine,
+                        updater = updater,
+                        onRequestExit = onRequestExit,
                         onNotify = { banner = it },
                     )
 
@@ -606,12 +696,16 @@ private fun BrowsePane(
 @Composable
 private fun SyncPane(
     engine: DesktopSyncEngine,
+    updater: DesktopUpdater,
+    onRequestExit: () -> Unit,
     onNotify: (String) -> Unit,
 ) {
     val tasks by engine.tasks.collectAsState()
     val policy by engine.policy.collectAsState()
     val downloadDir by engine.downloadDir.collectAsState()
     val localItems by engine.localMedia.collectAsState()
+    val updateState by updater.state.collectAsState()
+    val scope = rememberCoroutineScope()
     val localMap = localItems.associateBy { it.mediaKey }
 
     LazyColumn(
@@ -670,7 +764,18 @@ private fun SyncPane(
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(12.dp))
+            DesktopAppUpdateCard(
+                versionName = updater.currentVersion,
+                policy = policy,
+                updateState = updateState,
+                onChangePolicy = engine::updatePolicy,
+                onCheck = { scope.launch { updater.checkForUpdate(autoDownload = policy.autoDownloadUpdates) } },
+                onDownload = { info -> scope.launch { updater.downloadUpdate(info) } },
+                onApply = { ready -> updater.applyUpdate(ready, onRequestExit) },
+                onOpenReleases = { DesktopPlatform.openUrl("https://github.com/blaz040/OfflinePlayer/releases") },
+            )
+            Spacer(Modifier.height(10.dp))
             Text("Download Queue (${tasks.size})", style = MaterialTheme.typography.titleMedium)
         }
 
@@ -731,6 +836,116 @@ private fun SyncPane(
             }
         }
     }
+}
+
+@Composable
+private fun DesktopAppUpdateCard(
+    versionName: String,
+    policy: SyncPolicy,
+    updateState: DesktopUpdateState,
+    onChangePolicy: (SyncPolicy) -> Unit,
+    onCheck: () -> Unit,
+    onDownload: (DesktopReleaseUpdateInfo) -> Unit,
+    onApply: (DesktopUpdateState.ReadyToInstall) -> Unit,
+    onOpenReleases: () -> Unit,
+) {
+    val isBusy = updateState is DesktopUpdateState.Checking ||
+        updateState is DesktopUpdateState.Downloading ||
+        updateState is DesktopUpdateState.Extracting ||
+        updateState is DesktopUpdateState.Applying
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("App Version & Updates", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Installed: OfflinePlayer v$versionName · ${DesktopPlatform.platformLabel}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            when (updateState) {
+                DesktopUpdateState.Idle -> Unit
+                DesktopUpdateState.Checking -> {
+                    Text("Checking GitHub releases...", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                is DesktopUpdateState.UpToDate -> Text(
+                    "You are on the latest version.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                is DesktopUpdateState.UpdateAvailable -> {
+                    Text(
+                        "Update available: v${updateState.info.versionName} (${formatBytes(updateState.info.assetSizeBytes)})",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (updateState.info.releaseNotes.isNotBlank()) {
+                        Text(
+                            updateState.info.releaseNotes.take(240),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Button(onClick = { onDownload(updateState.info) }) { Text("Download Update") }
+                }
+                is DesktopUpdateState.Downloading -> {
+                    Text(
+                        "Downloading v${updateState.info.versionName}: ${formatBytes(updateState.downloadedBytes)} / ${formatBytes(updateState.totalBytes)}",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    LinearProgressIndicator(progress = { updateState.progress }, modifier = Modifier.fillMaxWidth())
+                }
+                is DesktopUpdateState.Extracting -> {
+                    Text("Extracting v${updateState.info.versionName}...", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                is DesktopUpdateState.ReadyToInstall -> {
+                    Text(
+                        updateState.detailMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Button(onClick = { onApply(updateState) }) {
+                        Text(readyInstallActionLabel(updateState))
+                    }
+                }
+                is DesktopUpdateState.Applying -> {
+                    Text("Applying v${updateState.info.versionName} and restarting...", style = MaterialTheme.typography.bodySmall)
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+                is DesktopUpdateState.Error -> Text(
+                    "Update error: ${updateState.message}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
+            ToggleRow("Auto-check for updates", policy.autoCheckUpdates) {
+                onChangePolicy(policy.copy(autoCheckUpdates = it))
+            }
+            ToggleRow("Auto-download updates", policy.autoDownloadUpdates) {
+                onChangePolicy(policy.copy(autoDownloadUpdates = it))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onCheck, enabled = !isBusy) {
+                    Text("Check for Updates")
+                }
+                TextButton(onClick = onOpenReleases) {
+                    Text("GitHub Releases")
+                }
+            }
+        }
+    }
+}
+
+private fun readyInstallActionLabel(ready: DesktopUpdateState.ReadyToInstall): String = when {
+    !ready.canSelfApply -> "Open Folder"
+    DesktopPlatform.isWindows -> "Install & Quit"
+    else -> "Restart & Apply"
 }
 
 @Composable
@@ -874,7 +1089,14 @@ private fun ServersPane(
                         }
                     }
                     OutlinedTextField(value = form.name, onValueChange = { form = form.copy(name = it) }, label = { Text("Display Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = form.host, onValueChange = { form = form.copy(host = it) }, label = { Text("Host / IP") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        value = form.host,
+                        onValueChange = { form = form.copy(host = it) },
+                        label = { Text("Host / IP") },
+                        placeholder = { Text("192.168.1.10 or https://jellyfin.example.com") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = form.port, onValueChange = { form = form.copy(port = it) }, label = { Text("Port") }, singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = form.basePath, onValueChange = { form = form.copy(basePath = it) }, label = { Text("Root Path") }, singleLine = true, modifier = Modifier.weight(2f))

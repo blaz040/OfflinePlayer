@@ -1,5 +1,6 @@
 package com.offlineplayer.core.protocols
 
+import com.offlineplayer.core.model.ConnectionTestResult
 import com.offlineplayer.core.model.ProtocolType
 import com.offlineplayer.core.model.ServerConfig
 import com.offlineplayer.core.model.ServerCredentials
@@ -147,5 +148,76 @@ class JellyfinSourceProviderTest {
         val playedReq = server.takeRequest()
         assertEquals("POST", playedReq.method)
         assertEquals("/Users/user-123/PlayedItems/mov-1", playedReq.path)
+    }
+
+    @Test
+    fun resolvesUserViaUsersListWhenApiKeyGets400OnUsersMe() = runTest {
+        val apiKeyConfig = ServerConfig(
+            id = "jf-key",
+            name = "API Key Jellyfin",
+            protocol = ProtocolType.JELLYFIN,
+            host = server.hostName,
+            port = server.port,
+            basePath = "/",
+            username = "blaz",
+            useTls = false,
+            credentialRef = "cred-key",
+            jellyfinUserId = null,
+        )
+        val keyProvider = JellyfinSourceProvider(apiKeyConfig, ServerCredentials(apiToken = "static-api-key"))
+        server.enqueue(MockResponse().setResponseCode(400).setBody("User context required"))
+        server.enqueue(
+            MockResponse().setBody(
+                """[{"Id":"u-other","Name":"guest"},{"Id":"u-blaz","Name":"Blaz"}]"""
+            )
+        )
+        server.enqueue(MockResponse().setBody("""{"ServerName":"MyNAS"}"""))
+
+        val result = keyProvider.testConnection()
+        assertTrue(result is ConnectionTestResult.Success)
+        assertEquals("u-blaz", (result as ConnectionTestResult.Success).resolvedUserId)
+        assertEquals("/Users/Me", server.takeRequest().path)
+        assertEquals("/Users", server.takeRequest().path)
+        assertEquals("/System/Info/Public", server.takeRequest().path)
+    }
+
+    @Test
+    fun rejectsBlankUsernameWithoutTokenWithClearMessage() = runTest {
+        val emptyConfig = ServerConfig(
+            id = "jf-empty",
+            name = "Empty",
+            protocol = ProtocolType.JELLYFIN,
+            host = server.hostName,
+            port = server.port,
+            username = "",
+            useTls = false,
+            credentialRef = "cred-empty",
+        )
+        val emptyProvider = JellyfinSourceProvider(emptyConfig, ServerCredentials())
+        val result = emptyProvider.testConnection()
+        assertTrue(result is ConnectionTestResult.Failure)
+        assertTrue((result as ConnectionTestResult.Failure).reason.contains("username"))
+    }
+
+    @Test
+    fun includesServerBodySnippetOnHttp400Failure() = runTest {
+        val loginConfig = ServerConfig(
+            id = "jf-login",
+            name = "Login",
+            protocol = ProtocolType.JELLYFIN,
+            host = server.hostName,
+            port = server.port,
+            username = "blaz",
+            useTls = false,
+            credentialRef = "cred-login",
+        )
+        val loginProvider = JellyfinSourceProvider(loginConfig, ServerCredentials(password = "pw"))
+        server.enqueue(MockResponse().setResponseCode(400).setBody("Missing Authorization Header"))
+
+        val result = loginProvider.testConnection()
+        assertTrue(result is ConnectionTestResult.Failure)
+        val reason = (result as ConnectionTestResult.Failure).reason
+        assertTrue(reason.contains("400"))
+        assertTrue(reason.contains("Missing Authorization Header"))
     }
 }

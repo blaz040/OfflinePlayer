@@ -17,8 +17,15 @@ fun main() {
     val store = DesktopStateStore()
     val engine = DesktopSyncEngine(store = store)
     val streamProxy = LocalRangeStreamProxy()
+    val updater = DesktopUpdater(configDir = DesktopPlatform.configDir())
 
     application {
+        val requestExit = {
+            streamProxy.close()
+            engine.close()
+            exitApplication()
+        }
+
         val iconPainter = runCatching {
             val stream = object {}.javaClass.getResourceAsStream("/offlineplayer.png")
             if (stream != null) {
@@ -36,17 +43,18 @@ fun main() {
         }.getOrNull()
 
         Window(
-            onCloseRequest = {
-                streamProxy.close()
-                engine.close()
-                exitApplication()
-            },
+            onCloseRequest = requestExit,
             title = "OfflinePlayer",
             icon = iconPainter,
             state = rememberWindowState(width = 1120.dp, height = 740.dp),
         ) {
             OfflinePlayerDesktopTheme {
-                OfflinePlayerDesktopApp(engine = engine, streamProxy = streamProxy)
+                OfflinePlayerDesktopApp(
+                    engine = engine,
+                    streamProxy = streamProxy,
+                    updater = updater,
+                    onRequestExit = requestExit,
+                )
             }
         }
     }

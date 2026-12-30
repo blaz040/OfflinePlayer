@@ -233,6 +233,7 @@ private fun ServerEditorDialog(
                     value = form.host,
                     onValueChange = { form = form.copy(host = it) },
                     label = { Text("Host / IP") },
+                    placeholder = { Text("192.168.1.10 or https://jellyfin.example.com") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

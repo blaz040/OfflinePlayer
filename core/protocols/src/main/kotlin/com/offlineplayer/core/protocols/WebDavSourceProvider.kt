@@ -38,18 +38,13 @@ class WebDavSourceProvider(
         }
 
     private fun buildUrl(path: String): String {
-        val scheme = if (server.useTls) "https" else "http"
-        val cleanHost = server.host.trim()
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .trimEnd('/')
+        val base = HttpEndpointResolver.resolveOrigin(server)
         val normalized = normalizeRemotePath(path)
         val encodedSegments = normalized.split('/')
             .filter { it.isNotEmpty() }
             .joinToString("/") { segment ->
                 java.net.URLEncoder.encode(segment, StandardCharsets.UTF_8.name()).replace("+", "%20")
             }
-        val base = "$scheme://$cleanHost:${server.port}"
         return if (encodedSegments.isEmpty()) "$base/" else "$base/$encodedSegments"
     }
 

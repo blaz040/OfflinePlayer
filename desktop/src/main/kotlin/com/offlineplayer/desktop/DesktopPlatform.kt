@@ -6,6 +6,8 @@ import java.awt.SystemTray
 import java.awt.Toolkit
 import java.awt.TrayIcon
 import java.io.File
+import java.net.URI
+import java.nio.file.Files
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
 import javax.swing.UIManager
@@ -13,6 +15,11 @@ import javax.swing.UIManager
 object DesktopPlatform {
     val isWindows: Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("win")
     val isLinux: Boolean = System.getProperty("os.name").orEmpty().lowercase().contains("linux")
+    val platformLabel: String = when {
+        isWindows -> "Windows x64"
+        isLinux -> "Linux x64"
+        else -> System.getProperty("os.name").orEmpty()
+    }
 
     fun configDir(): File {
         val home = System.getProperty("user.home").orEmpty()
@@ -103,6 +110,50 @@ object DesktopPlatform {
                 else -> Unit
             }
         }
+    }
+
+    fun openUrl(url: String) {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return
+        runCatching {
+            when {
+                isLinux -> {
+                    runCatching { ProcessBuilder("xdg-open", url).start() }
+                        .onFailure {
+                            if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(uri)
+                        }
+                }
+                isWindows -> {
+                    runCatching {
+                        if (Desktop.isDesktopSupported()) Desktop.getDesktop().browse(uri)
+                        else error("Desktop browse unsupported")
+                    }.onFailure {
+                        ProcessBuilder("cmd", "/c", "start", "", url).start()
+                    }
+                }
+                Desktop.isDesktopSupported() -> Desktop.getDesktop().browse(uri)
+                else -> Unit
+            }
+        }
+    }
+
+    fun currentAppInstallDir(): File? {
+        val appPath = System.getProperty("jpackage.app-path")?.takeIf { it.isNotBlank() } ?: return null
+        val exe = File(appPath)
+        return if (isWindows) {
+            exe.parentFile
+        } else {
+            val parent = exe.parentFile
+            if (parent?.name == "bin") parent.parentFile else parent
+        }
+    }
+
+    fun isDirectoryWritable(dir: File): Boolean {
+        var current: File? = dir
+        while (current != null && !current.exists()) {
+            current = current.parentFile
+        }
+        val existing = current ?: return false
+        return runCatching { Files.isWritable(existing.toPath()) }.getOrDefault(false)
     }
 
     fun sendNotification(title: String, body: String) {

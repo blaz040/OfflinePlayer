@@ -13,3 +13,4 @@ captures/
 releases/*.apk
 releases/*.tar.gz
 releases/*.zip
+.kotlin/

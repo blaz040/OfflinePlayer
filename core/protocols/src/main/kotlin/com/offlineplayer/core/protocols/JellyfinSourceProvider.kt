@@ -31,7 +31,10 @@ class JellyfinSourceProvider(
     private val client: OkHttpClient = WebDavSourceProvider.defaultOkHttpClient(),
 ) : MediaSourceProvider {
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     @Volatile
     private var activeToken: String? = credentials.apiToken?.takeIf { it.isNotBlank() }
@@ -39,23 +42,20 @@ class JellyfinSourceProvider(
     @Volatile
     private var activeUserId: String? = server.jellyfinUserId?.takeIf { it.isNotBlank() }
 
-    private fun baseUrl(): String {
-        val scheme = if (server.useTls) "https" else "http"
-        val cleanHost = server.host.trim()
-            .removePrefix("https://")
-            .removePrefix("http://")
-            .trimEnd('/')
-        val subPath = server.basePath.trim().trim('/')
-        return if (subPath.isEmpty()) {
-            "$scheme://$cleanHost:${server.port}"
-        } else {
-            "$scheme://$cleanHost:${server.port}/$subPath"
-        }
-    }
+    private fun baseUrl(): String = HttpEndpointResolver.resolveBaseUrl(server)
 
     private fun authHeaderValue(token: String?): String {
-        val base = "MediaBrowser Client=\"OfflinePlayer\", Device=\"Android\", DeviceId=\"offlineplayer-android\", Version=\"0.1.0\""
+        val osName = System.getProperty("os.name").orEmpty()
+            .replace(Regex("""[^A-Za-z0-9._ -]"""), "")
+            .trim()
+            .ifEmpty { "Device" }
+        val base = "MediaBrowser Client=\"OfflinePlayer\", Device=\"$osName\", DeviceId=\"offlineplayer-$osName\", Version=\"0.3.2\""
         return if (!token.isNullOrBlank()) "$base, Token=\"$token\"" else base
+    }
+
+    private fun bodySnippet(raw: String?): String {
+        val clean = raw.orEmpty().replace(Regex("""\s+"""), " ").trim()
+        return if (clean.isEmpty()) "" else " - ${clean.take(180)}"
     }
 
     private suspend fun ensureAuthenticated(): Pair<String, String> {
@@ -66,37 +66,73 @@ class JellyfinSourceProvider(
         }
         return withContext(Dispatchers.IO) {
             if (!existingToken.isNullOrBlank()) {
+                val meUrl = "${baseUrl()}/Users/Me"
                 val meRequest = Request.Builder()
-                    .url("${baseUrl()}/Users/Me")
+                    .url(meUrl)
                     .header("Authorization", authHeaderValue(existingToken))
+                    .header("Accept", "application/json")
                     .get()
                     .build()
-                client.newCall(meRequest).execute().use { resp ->
-                    if (!resp.isSuccessful) {
-                        throw IOException("Jellyfin token check failed (${resp.code})")
+                val meStatus = client.newCall(meRequest).execute().use { resp ->
+                    val respBody = resp.body?.string().orEmpty()
+                    if (resp.isSuccessful) {
+                        val me = json.decodeFromString<JellyfinUserDto>(respBody)
+                        activeUserId = me.id
+                        return@withContext existingToken to me.id
                     }
-                    val me = json.decodeFromString<JellyfinUserDto>(resp.body?.string().orEmpty())
-                    activeUserId = me.id
-                    return@withContext existingToken to me.id
+                    "${resp.code}${bodySnippet(respBody)}"
+                }
+
+                // Dashboard-generated API keys have no user session, so /Users/Me returns 400.
+                // Fall back to /Users and match the configured username (or pick the first user).
+                val usersUrl = "${baseUrl()}/Users"
+                val usersRequest = Request.Builder()
+                    .url(usersUrl)
+                    .header("Authorization", authHeaderValue(existingToken))
+                    .header("Accept", "application/json")
+                    .get()
+                    .build()
+                client.newCall(usersRequest).execute().use { resp ->
+                    val respBody = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        throw IOException(
+                            "Jellyfin token check failed at $meUrl ($meStatus) and $usersUrl (${resp.code}${bodySnippet(respBody)})"
+                        )
+                    }
+                    val users = json.decodeFromString<List<JellyfinUserDto>>(respBody)
+                    val chosen = users.firstOrNull {
+                        server.username.isNotBlank() && it.name.equals(server.username.trim(), ignoreCase = true)
+                    } ?: users.firstOrNull()
+                        ?: throw IOException("No Jellyfin users found at $usersUrl")
+                    activeUserId = chosen.id
+                    return@withContext existingToken to chosen.id
                 }
             }
+
+            if (server.username.isBlank()) {
+                throw IOException("Enter a Jellyfin username + password, or an API token.")
+            }
+
+            val loginUrl = "${baseUrl()}/Users/AuthenticateByName"
             val bodyJson = json.encodeToString(
                 JellyfinAuthRequest.serializer(),
                 JellyfinAuthRequest(
-                    username = server.username,
+                    username = server.username.trim(),
                     password = credentials.password.orEmpty(),
                 ),
             )
             val request = Request.Builder()
-                .url("${baseUrl()}/Users/AuthenticateByName")
+                .url(loginUrl)
                 .header("Authorization", authHeaderValue(null))
+                .header("Accept", "application/json")
                 .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             client.newCall(request).execute().use { resp ->
+                val respBody = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    throw IOException("Jellyfin login failed (${resp.code})")
+                    throw IOException("Jellyfin login failed (${resp.code}) at $loginUrl${bodySnippet(respBody)}")
                 }
-                val auth = json.decodeFromString<JellyfinAuthResponse>(resp.body?.string().orEmpty())
+                val auth = json.decodeFromString<JellyfinAuthResponse>(respBody)
                 activeToken = auth.accessToken
                 activeUserId = auth.user.id
                 auth.accessToken to auth.user.id
@@ -353,11 +389,13 @@ class JellyfinSourceProvider(
         val req = Request.Builder()
             .url(url)
             .header("Authorization", authHeaderValue(token))
+            .header("Accept", "application/json")
             .get()
             .build()
         client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("Jellyfin GET $url failed (${resp.code})")
-            return json.decodeFromString(resp.body?.string().orEmpty())
+            val body = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw IOException("Jellyfin GET $url failed (${resp.code}${bodySnippet(body)})")
+            return json.decodeFromString(body)
         }
     }
 
@@ -376,6 +414,7 @@ class JellyfinSourceProvider(
     @Serializable
     private data class JellyfinUserDto(
         @SerialName("Id") val id: String,
+        @SerialName("Name") val name: String = "",
     )
 
     @Serializable

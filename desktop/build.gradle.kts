@@ -11,7 +11,22 @@ kotlin {
     jvmToolchain(17)
 }
 
+val desktopVersion = "0.3.2"
 val desktopTargetOs = providers.gradleProperty("desktopTargetOs").orElse("current").get()
+
+val generateDesktopVersionProperties by tasks.registering {
+    val outputDir = layout.buildDirectory.dir("generated/desktop-version")
+    val versionValue = desktopVersion
+    inputs.property("desktopVersion", versionValue)
+    outputs.dir(outputDir)
+    doLast {
+        val dir = outputDir.get().asFile
+        dir.mkdirs()
+        dir.resolve("offlineplayer-version.properties").writeText("version=$versionValue\n")
+    }
+}
+
+sourceSets["main"].resources.srcDir(generateDesktopVersionProperties)
 
 dependencies {
     implementation(project(":core:model"))
@@ -30,10 +45,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.swing)
     implementation(libs.kotlinx.serialization.json)
+    implementation(libs.okhttp)
     implementation(libs.slf4j.simple)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.okhttp.mockwebserver)
 }
 
 compose.desktop {
@@ -43,7 +60,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Deb, TargetFormat.Msi)
             packageName = "OfflinePlayer"
-            packageVersion = "0.3.1"
+            packageVersion = desktopVersion
             description = "Lightweight battery-first offline media sync and player"
             vendor = "OfflinePlayer"
 
