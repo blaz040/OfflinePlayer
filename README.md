@@ -20,17 +20,32 @@ Lightweight, **battery-first** Android app for selectively syncing movies, indiv
 
 ## Download & Install (v0.2.0)
 
+### Android APK
 Signed, R8-minified release APK (**12 MB**, Android 8.0+ / API 26+, includes `libffmpegJNI.so` for all 4 ABIs):
 
 - **Nextcloud (phone sync):** `Apps/OfflinePlayer-v0.2.0.apk`
 - **Local repo release folder:** `releases/OfflinePlayer-v0.2.0.apk` (gitignored)
-- **GitHub Actions CI:** `.github/workflows/build-apk.yml` builds downloadable APK artifacts automatically on every push to `master` or `v*` tag.
-
-To install directly on a connected phone via ADB (upgrades cleanly over `v0.1.0`):
+- **GitHub Actions CI:** `.github/workflows/build-apk.yml`
 
 ```bash
 adb install -r releases/OfflinePlayer-v0.2.0.apk
 ```
+
+### Desktop — Linux (x64)
+Self-contained native bundle (**109 MB**, zero Java required, built with `jpackage`):
+
+- **Nextcloud:** `Apps/OfflinePlayer-v0.2.0-linux-x64.tar.gz`
+- **Local repo release folder:** `releases/OfflinePlayer-v0.2.0-linux-x64.tar.gz` (gitignored)
+- **Already installed on this machine:** `~/.local/opt/OfflinePlayer/`, launcher `~/.local/bin/offlineplayer`, and desktop entry `~/.local/share/applications/offlineplayer.desktop`
+- **Playback:** automatically uses `mpv` (with sidecar subtitles) -> `vlc` -> `xdg-open`, and streams remote FTP/SFTP/WebDAV/Jellyfin items through a `127.0.0.1` HTTP Range proxy (`LocalRangeStreamProxy`)
+
+### Desktop — Windows (x64)
+Self-contained portable ZIP (**121 MB**, bundles official Adoptium Temurin 17 JRE — zero Java install needed):
+
+- **Nextcloud:** `Apps/OfflinePlayer-v0.2.0-windows-x64.zip`
+- **Local repo release folder:** `releases/OfflinePlayer-v0.2.0-windows-x64.zip` (gitignored)
+- **Run:** extract and double-click `OfflinePlayer.vbs` (silent launch) or `OfflinePlayer.bat` (console output)
+- **GitHub Actions CI:** `.github/workflows/build-desktop.yml` builds native Linux `.deb`/`.tar.gz` and Windows `.msi`/`.zip` on every push to `master` or `v*` tag
 
 ## Build & Test
 
