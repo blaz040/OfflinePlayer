@@ -37,12 +37,22 @@ adb install -r releases/OfflinePlayer-v0.3.0.apk
 ```
 
 ### Desktop — Linux (x64)
-Self-contained native bundle (**109 MB**, zero Java required, built with `jpackage`):
+One-command install / update (**no Java required**, self-contained bundle with launcher entry & icon):
 
-- **Nextcloud:** `Apps/OfflinePlayer-v0.2.0-linux-x64.tar.gz`
-- **Local repo release folder:** `releases/OfflinePlayer-v0.2.0-linux-x64.tar.gz` (gitignored)
-- **Already installed on this machine:** `~/.local/opt/OfflinePlayer/`, launcher `~/.local/bin/offlineplayer`, and desktop entry `~/.local/share/applications/offlineplayer.desktop`
-- **Playback:** automatically uses `mpv` (with sidecar subtitles) -> `vlc` -> `xdg-open`, and streams remote FTP/SFTP/WebDAV/Jellyfin items through a `127.0.0.1` HTTP Range proxy (`LocalRangeStreamProxy`)
+```bash
+curl -fsSL https://raw.githubusercontent.com/blaz040/OfflinePlayer/master/scripts/install-linux.sh | bash
+```
+
+Uninstall (preserves your config & downloaded videos):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/blaz040/OfflinePlayer/master/scripts/install-linux.sh | bash -s -- --uninstall
+```
+
+Manual download options:
+- **GitHub Releases (`.tar.gz` / `.deb`):** https://github.com/blaz040/OfflinePlayer/releases/latest
+- **Nextcloud:** `Apps/OfflinePlayer-v0.3.0-linux-x64.tar.gz`
+- **Playback:** automatically uses `mpv` (with sidecar subtitles) → `vlc` → `xdg-open`, and streams remote FTP/SFTP/WebDAV/Jellyfin items through a `127.0.0.1` HTTP Range proxy (`LocalRangeStreamProxy`)
 
 ### Desktop — Windows (x64)
 Self-contained portable ZIP (**121 MB**, bundles official Adoptium Temurin 17 JRE — zero Java install needed):
