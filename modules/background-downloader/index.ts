@@ -11,6 +11,7 @@ import type {
   DownloadActivityMetadata,
   DownloadCompleteEvent,
   DownloadErrorEvent,
+  DownloadPowerPolicy,
   DownloadProgressEvent,
   DownloadRetryingEvent,
   DownloadStartedEvent,
@@ -98,6 +99,9 @@ export interface BackgroundDownloader {
   cancelQueuedDownload(url: string): void;
   cancelAllDownloads(): void;
   getActiveDownloads(): Promise<ActiveDownload[]>;
+
+  /** Updates power-saving constraints for queued and running downloads. */
+  setPowerPolicy(policy: DownloadPowerPolicy & { allowMetered: boolean }): void;
 
   /** iOS only; no-op elsewhere. Ends any live activity when turned off. */
   setLiveActivityEnabled(enabled: boolean): void;
@@ -203,6 +207,12 @@ const BackgroundDownloader: BackgroundDownloader = {
     BackgroundDownloaderModule.forgetPausedDownload?.(destinationPath);
   },
 
+  setPowerPolicy(
+    policy: DownloadPowerPolicy & { allowMetered: boolean },
+  ): void {
+    BackgroundDownloaderModule.setPowerPolicy?.(policy);
+  },
+
   setLiveActivityEnabled(enabled: boolean): void {
     if (Platform.OS !== "ios") return;
     BackgroundDownloaderModule.setLiveActivityEnabled?.(enabled);
@@ -284,6 +294,7 @@ export type {
   DownloadActivityMetadata,
   DownloadCompleteEvent,
   DownloadErrorEvent,
+  DownloadPowerPolicy,
   DownloadProgressEvent,
   DownloadRetryingEvent,
   DownloadStartedEvent,

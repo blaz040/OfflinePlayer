@@ -32,7 +32,12 @@ class DownloadJobService : JobService() {
    * were garbage collected.
    */
   private inner class Run(private val params: JobParameters) : ServiceKeeper.Service {
-    override val allowsMetered = params.extras.getBoolean(ALLOWS_METERED, true)
+    override val constraints = JobConstraints(
+      allowsMetered = params.extras.getBoolean(ALLOWS_METERED, true),
+      requiresCharging = params.extras.getBoolean(REQUIRES_CHARGING, false),
+      requiresBatteryNotLow = params.extras.getBoolean(REQUIRES_BATTERY_NOT_LOW, false)
+    )
+    override val allowsMetered get() = constraints.allowsMetered
 
     /** The system holds the wake lock, whatever is needed. */
     override fun show(need: ServiceNeed) {
@@ -73,6 +78,8 @@ class DownloadJobService : JobService() {
     val cause = when (params.stopReason) {
       JobParameters.STOP_REASON_CANCELLED_BY_APP -> StopCause.REPLACED
       JobParameters.STOP_REASON_CONSTRAINT_CONNECTIVITY -> StopCause.LOST_NETWORK
+      JobParameters.STOP_REASON_CONSTRAINT_CHARGING,
+      JobParameters.STOP_REASON_CONSTRAINT_BATTERY_NOT_LOW -> StopCause.OTHER
       else -> StopCause.OTHER
     }
     return runtime.onJobStopped(stopped, cause)
@@ -85,9 +92,12 @@ class DownloadJobService : JobService() {
     private const val NAMESPACE = "downloads"
     private const val JOB_ID = 1
     private const val ALLOWS_METERED = "allowsMetered"
+    private const val REQUIRES_CHARGING = "requiresCharging"
+    private const val REQUIRES_BATTERY_NOT_LOW = "requiresBatteryNotLow"
 
     /** The interval of the queue: the first tries of the system are no closer than its own. */
     private const val BACKOFF_MS = 60_000L
+    private const val POWER_BACKOFF_MS = 300_000L
 
     /**
      * Replaces the job that is there: the system then stops it and starts this one after it.
@@ -95,18 +105,35 @@ class DownloadJobService : JobService() {
      * @return false when the system refused, as it may while the app is in the background. The job
      * that was there is then left as it was.
      */
-    fun schedule(context: Context, allowsMetered: Boolean): Boolean {
-      val job = JobInfo.Builder(JOB_ID, ComponentName(context, DownloadJobService::class.java))
-        .setUserInitiated(true)
-        .setRequiredNetwork(network(allowsMetered))
+    fun schedule(context: Context, allowsMetered: Boolean): Boolean =
+      schedule(context, JobConstraints(allowsMetered = allowsMetered))
+
+    fun schedule(context: Context, constraints: JobConstraints): Boolean {
+      val hasPowerConstraint = constraints.requiresCharging || constraints.requiresBatteryNotLow
+      val builder = JobInfo.Builder(JOB_ID, ComponentName(context, DownloadJobService::class.java))
+        .setRequiredNetwork(network(constraints.allowsMetered))
         .setPersisted(true)
-        // A job given back counts as a failure, and so does every third stop by the system. The
-        // default doubles the wait each time: after a night without its server, or a long queue
-        // on a poor Wi-Fi, it would be hours.
-        .setBackoffCriteria(BACKOFF_MS, JobInfo.BACKOFF_POLICY_LINEAR)
         // For the process that the system starts by itself.
-        .setExtras(PersistableBundle().apply { putBoolean(ALLOWS_METERED, allowsMetered) })
-        .build()
+        .setExtras(PersistableBundle().apply {
+          putBoolean(ALLOWS_METERED, constraints.allowsMetered)
+          putBoolean(REQUIRES_CHARGING, constraints.requiresCharging)
+          putBoolean(REQUIRES_BATTERY_NOT_LOW, constraints.requiresBatteryNotLow)
+        })
+      // Android 14+ forbids combining setUserInitiated(true) with charging or battery constraints.
+      if (hasPowerConstraint) {
+        builder
+          .setRequiresCharging(constraints.requiresCharging)
+          .setRequiresBatteryNotLow(constraints.requiresBatteryNotLow)
+          .setBackoffCriteria(POWER_BACKOFF_MS, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+      } else {
+        builder
+          .setUserInitiated(true)
+          // A job given back counts as a failure, and so does every third stop by the system. The
+          // default doubles the wait each time: after a night without its server, or a long queue
+          // on a poor Wi-Fi, it would be hours.
+          .setBackoffCriteria(BACKOFF_MS, JobInfo.BACKOFF_POLICY_LINEAR)
+      }
+      val job = builder.build()
       return try {
         (scheduler(context).schedule(job) == JobScheduler.RESULT_SUCCESS).also {
           if (!it) Log.w(TAG, "The system does not take the downloads now")

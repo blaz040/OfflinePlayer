@@ -531,7 +531,21 @@ export const SETTINGS_LAYOUT: {
         {
           id: "downloads",
           titleKey: "home.settings.pages.downloads",
-          groups: [{ id: "progress", rows: ["showDownloadLiveActivity"] }],
+          groups: [
+            { id: "progress", rows: ["showDownloadLiveActivity"] },
+            {
+              id: "power-saving",
+              titleKey: "home.settings.downloads.power_saving_group",
+              descriptionKey: "home.settings.downloads.power_saving_group_hint",
+              rows: [
+                "downloadWifiOnly",
+                "downloadOnlyWhileCharging",
+                "downloadPauseOnLowBattery",
+                "downloadPauseInPowerSaveMode",
+                "downloadPowerSavingMode",
+              ],
+            },
+          ],
         },
       ],
     },

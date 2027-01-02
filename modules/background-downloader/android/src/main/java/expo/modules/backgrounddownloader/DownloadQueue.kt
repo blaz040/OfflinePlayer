@@ -50,6 +50,10 @@ internal data class QueueStatus(
   val needsAwake: Boolean = false,
   /** Whether one of those downloads may use mobile data. Means nothing without any. */
   val allowsMetered: Boolean = true,
+  /** Whether all managed downloads require charging. */
+  val requiresCharging: Boolean = false,
+  /** Whether all managed downloads require battery-not-low. */
+  val requiresBatteryNotLow: Boolean = false,
   val network: NetworkAccess = NetworkAccess.UNMETERED,
   /** Whether it is time to let the system say when to look again, see [QueueRules.isLongWait]. */
   val isLongWait: Boolean = false,
@@ -102,6 +106,7 @@ internal class DownloadQueue(
   private val host: QueueHost,
   private val listener: QueueListener,
   private var network: NetworkAccess,
+  private var power: PowerAccess = PowerAccess(),
   private val newTransfer: (TransferRequest, (Long, Long) -> Unit) -> Transfer
 ) {
   private enum class Stop { CANCELLED, PAUSED, INTERRUPTED }
@@ -148,8 +153,10 @@ internal class DownloadQueue(
     }
     val keptBytes = if (download.transcoded) 0 else partial.kept()?.bytes ?: 0
     if (wasRunning) return QueueRules.interrupted(download, keptBytes)
-    // Nothing says so later: only a change of network does, and the app for a lost address.
-    val cannotRun = download.access == null || QueueRules.missesNetwork(download, network)
+    // Nothing says so later: only a change of network or power does, and the app for a lost address.
+    val cannotRun = download.access == null ||
+      QueueRules.missesNetwork(download, network) ||
+      QueueRules.missesPower(download, power)
     val waiting = if (cannotRun) QueueRules.withoutNetwork(download, host.now()) else download
     return waiting.copy(keptBytes = keptBytes)
   }
@@ -244,7 +251,8 @@ internal class DownloadQueue(
         download.access == null -> "queued"
         download.state == QueueState.RUNNING -> "running"
         download.state != QueueState.QUEUED -> "waiting"
-        download.retry != null && QueueRules.missesNetwork(download, network) -> "waiting"
+        download.retry != null &&
+          (QueueRules.missesNetwork(download, network) || QueueRules.missesPower(download, power)) -> "waiting"
         else -> "queued"
       }
       ActiveDownload(
@@ -263,6 +271,41 @@ internal class DownloadQueue(
     }
     val current = downloads.find { it.state == QueueState.RUNNING }
     if (current != null && QueueRules.missesNetwork(current, access)) stopRunning(Stop.INTERRUPTED)
+    settle()
+  }
+
+  fun onPower(next: PowerAccess): Unit = synchronized(lock) {
+    if (next == power) return
+    power = next
+    val now = host.now()
+    downloads = downloads.map {
+      if (QueueRules.missesPower(it, next)) QueueRules.withoutNetwork(it, now) else it
+    }
+    val current = downloads.find { it.state == QueueState.RUNNING }
+    if (current != null && QueueRules.missesPower(current, next)) stopRunning(Stop.INTERRUPTED)
+    settle()
+  }
+
+  fun updatePowerPolicy(allowMetered: Boolean, policy: PowerPolicy): Unit = synchronized(lock) {
+    val now = host.now()
+    downloads = downloads.map { download ->
+      if (download.retry == null) {
+        download
+      } else {
+        val updated = download.copy(allowMetered = allowMetered, powerPolicy = policy)
+        if (QueueRules.missesNetwork(updated, network) || QueueRules.missesPower(updated, power)) {
+          QueueRules.withoutNetwork(updated, now)
+        } else {
+          updated
+        }
+      }
+    }
+    val current = downloads.find { it.state == QueueState.RUNNING }
+    if (current != null &&
+      (QueueRules.missesNetwork(current, network) || QueueRules.missesPower(current, power))
+    ) {
+      stopRunning(Stop.INTERRUPTED)
+    }
     settle()
   }
 
@@ -346,7 +389,7 @@ internal class DownloadQueue(
       }
     }
 
-    val next = if (running == null) QueueRules.nextToStart(downloads, network, now) else null
+    val next = if (running == null) QueueRules.nextToStart(downloads, network, now, power) else null
     val before = downloads
     // Told first: the process must be kept alive before there is something to lose.
     if (next != null) replace(QueueRules.started(next))
@@ -371,9 +414,11 @@ internal class DownloadQueue(
       goesOnAlone = alone.isNotEmpty(),
       needsAwake = downloads.any(QueueRules::needsAwake),
       allowsMetered = alone.isEmpty() || alone.any(QueueRules::allowsMetered),
+      requiresCharging = alone.isNotEmpty() && alone.all(QueueRules::requiresCharging),
+      requiresBatteryNotLow = alone.isNotEmpty() && alone.all(QueueRules::requiresBatteryNotLow),
       network = network,
       // A transfer that still stops may have left the list, but not its file.
-      isLongWait = running == null && QueueRules.isLongWait(downloads, network),
+      isLongWait = running == null && QueueRules.isLongWait(downloads, network, power),
       shown = shown?.let {
         val bytes = if (it.state == QueueState.RUNNING) running?.bytesWritten else null
         QueueStatus.Shown(it.details, shownState(it), bytes ?: it.keptBytes, it.totalBytes)
@@ -395,7 +440,8 @@ internal class DownloadQueue(
     current.bytesWritten = download.keptBytes
     val request = TransferRequest(
       access.url, File(download.destinationPath), access.headers, download.transcoded,
-      resume = download.keptBytes > 0
+      resume = download.keptBytes > 0,
+      powerSavingMode = download.powerPolicy.powerSavingMode
     )
     current.transfer = newTransfer(request) { bytesWritten, totalBytes ->
       synchronized(lock) { progressed(current, bytesWritten, totalBytes) }
@@ -471,7 +517,7 @@ internal class DownloadQueue(
         // process that turn out to be worth nothing.
         val mayGoOn = download.retry != null || current.download.keptBytes > 0
         val waiting = if (!mayGoOn) null else QueueRules.afterFailure(
-          download, result.failure, result.keptBytes, network, host.now(), current.bytesWritten
+          download, result.failure, result.keptBytes, network, host.now(), current.bytesWritten, power
         )
         if (waiting == null) return fail(download, result.failure, result.keptBytes, result.message)
         waitAgain(current, waiting, result.failure)

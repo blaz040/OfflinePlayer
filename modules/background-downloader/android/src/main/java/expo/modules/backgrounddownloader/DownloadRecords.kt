@@ -27,10 +27,35 @@ class RetryPolicyRecord : Record {
   )
 }
 
+/** `DownloadPowerPolicy` of the JS contract. */
+class PowerPolicyRecord : Record {
+  @Field val requireCharging: Boolean = false
+  @Field val requireBatteryNotLow: Boolean = false
+  @Field val pauseOnPowerSave: Boolean = false
+  @Field val powerSavingMode: Boolean = false
+
+  internal fun toPolicy() = PowerPolicy(
+    requireCharging, requireBatteryNotLow, pauseOnPowerSave, powerSavingMode
+  )
+}
+
+class PowerPolicyUpdateRecord : Record {
+  @Field val allowMetered: Boolean = false
+  @Field val requireCharging: Boolean = false
+  @Field val requireBatteryNotLow: Boolean = false
+  @Field val pauseOnPowerSave: Boolean = false
+  @Field val powerSavingMode: Boolean = false
+
+  internal fun toPolicy() = PowerPolicy(
+    requireCharging, requireBatteryNotLow, pauseOnPowerSave, powerSavingMode
+  )
+}
+
 /** `ManagedDownloadOptions` of the JS contract. */
 class ManagedOptionsRecord : Record {
   @Field val transcoded: Boolean = false
   @Field val keptBytes: Double = 0.0
   @Field val allowMetered: Boolean = true
   @Field val retry: RetryPolicyRecord? = null
+  @Field val powerPolicy: PowerPolicyRecord? = null
 }

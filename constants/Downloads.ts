@@ -120,6 +120,9 @@ export const DOWNLOAD_LANE_LIMITS = { video: 1, audio: 3, cache: 1 } as const;
 // server that hiccuped, then at the steady interval below, for one that is down.
 export const DOWNLOAD_RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
 export const DOWNLOAD_RETRY_INTERVAL_MS = 60_000;
+// Longer retry backoff used when power-saving downloads are enabled, reducing radio wakeups.
+export const DOWNLOAD_POWER_SAVING_RETRY_DELAYS_MS = [10_000, 30_000, 90_000];
+export const DOWNLOAD_POWER_SAVING_RETRY_INTERVAL_MS = 180_000;
 
 // New tries in a row a cut transfer gets before it shows as failed. An original resumes where it
 // stopped, so a try costs next to nothing.

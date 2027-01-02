@@ -55,6 +55,14 @@ export interface DownloadRetryPolicy {
   networkLossGraceMs: number;
 }
 
+/** Battery and transfer efficiency constraints enforced natively while the app is closed. */
+export interface DownloadPowerPolicy {
+  requireCharging: boolean;
+  requireBatteryNotLow: boolean;
+  pauseOnPowerSave: boolean;
+  powerSavingMode: boolean;
+}
+
 /** What makes native keep a download going instead of reporting its first failure. */
 export interface ManagedDownloadOptions {
   /** Whether the server converts the file: such a transfer starts over each time. */
@@ -67,6 +75,7 @@ export interface ManagedDownloadOptions {
   keptBytes: number;
   allowMetered: boolean;
   retry: DownloadRetryPolicy;
+  powerPolicy?: DownloadPowerPolicy;
 }
 
 /** A download that failed for good, kept for an app that was not there to hear it. */
@@ -156,6 +165,9 @@ export interface BackgroundDownloaderModuleType {
   cancelQueuedDownload(url: string): void;
   cancelAllDownloads(): void;
   getActiveDownloads(): Promise<ActiveDownload[]>;
+  setPowerPolicy?(
+    policy: DownloadPowerPolicy & { allowMetered: boolean },
+  ): void;
   /** iOS only — absent from the Android module. */
   forgetPausedDownload?(destinationPath: string): void;
   /** iOS only — absent from the Android module. */

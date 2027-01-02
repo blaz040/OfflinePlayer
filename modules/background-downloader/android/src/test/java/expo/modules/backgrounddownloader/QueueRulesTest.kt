@@ -438,4 +438,51 @@ class QueueRulesTest {
     assertEquals(-1, QueueRules.askedAgain(sized, conversion()).totalBytes)
     assertEquals(-1, failed(sized, FILE_CHANGED)!!.totalBytes)
   }
+
+  @Test
+  fun `missesPower enforces charging low battery and power save mode for managed downloads`() {
+    val chargingOnly = managed().copy(powerPolicy = PowerPolicy(requireCharging = true))
+    assertTrue(QueueRules.missesPower(chargingOnly, PowerAccess(isCharging = false)))
+    assertFalse(QueueRules.missesPower(chargingOnly, PowerAccess(isCharging = true)))
+
+    val notLow = managed().copy(powerPolicy = PowerPolicy(requireBatteryNotLow = true))
+    assertTrue(QueueRules.missesPower(notLow, PowerAccess(isBatteryLow = true)))
+    assertFalse(QueueRules.missesPower(notLow, PowerAccess(isBatteryLow = false)))
+
+    val pauseSave = managed().copy(powerPolicy = PowerPolicy(pauseOnPowerSave = true))
+    assertTrue(QueueRules.missesPower(pauseSave, PowerAccess(isPowerSaveMode = true)))
+    assertFalse(QueueRules.missesPower(pauseSave, PowerAccess(isPowerSaveMode = false)))
+
+    // Unmanaged direct downloads ignore power constraints.
+    assertFalse(
+      QueueRules.missesPower(
+        chargingOnly.copy(retry = null),
+        PowerAccess(isCharging = false, isBatteryLow = true, isPowerSaveMode = true)
+      )
+    )
+  }
+
+  @Test
+  fun `nextToStart skips power-blocked downloads and lets unrestricted ones run`() {
+    val chargingOnly = managed("a").copy(powerPolicy = PowerPolicy(requireCharging = true))
+    val normal = managed("b")
+    assertEquals(
+      "b",
+      QueueRules.nextToStart(
+        listOf(chargingOnly, normal),
+        NetworkAccess.UNMETERED,
+        NOW,
+        PowerAccess(isCharging = false)
+      )?.details?.itemId
+    )
+    assertEquals(
+      "a",
+      QueueRules.nextToStart(
+        listOf(chargingOnly, normal),
+        NetworkAccess.UNMETERED,
+        NOW,
+        PowerAccess(isCharging = true)
+      )?.details?.itemId
+    )
+  }
 }

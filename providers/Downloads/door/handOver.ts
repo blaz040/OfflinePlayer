@@ -4,6 +4,10 @@ import BackgroundDownloader, {
   type DownloadActivityMetadata,
   managedDownload,
 } from "@/modules/background-downloader";
+import {
+  powerSavingRetryPolicy,
+  readDownloadPowerPolicy,
+} from "@/utils/downloads/powerPolicy";
 import { writeErrorLog } from "@/utils/log";
 import { engineResume } from "../engine/resume";
 import { resolveFileUri } from "../store/files";
@@ -126,16 +130,27 @@ export async function handOver(
 ): Promise<number> {
   // Before native has it: it can start before it answers.
   if (!isInNative) forgetLength(record.id, transfer.url);
+  const policy = readDownloadPowerPolicy();
+  const baseOptions = managedDownload({
+    transcoded: isTranscoded(record),
+    keptBytes: bytesToKeep(record, isInNative),
+    allowMetered: policy.allowMetered,
+    powerPolicy: {
+      requireCharging: policy.requireCharging,
+      requireBatteryNotLow: policy.requireBatteryNotLow,
+      pauseOnPowerSave: policy.pauseOnPowerSave,
+      powerSavingMode: policy.powerSavingMode,
+    },
+  });
+  const retry = baseOptions.retry
+    ? powerSavingRetryPolicy(baseOptions.retry, policy.powerSavingMode)
+    : undefined;
   const taskId = await BackgroundDownloader.enqueueDownload(
     transfer.url,
     destinationPathOf(record),
     transfer.activityMetadata ?? minimalMetadata(record),
     headers,
-    managedDownload({
-      transcoded: isTranscoded(record),
-      keptBytes: bytesToKeep(record, isInNative),
-      allowMetered: true,
-    }),
+    retry ? { ...baseOptions, retry } : baseOptions,
   );
   keepTask(record.id, transfer.url, taskId);
   return taskId;

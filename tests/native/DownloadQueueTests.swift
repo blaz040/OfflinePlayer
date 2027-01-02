@@ -70,6 +70,7 @@ enum DownloadQueueTests {
         lockScreenLeftWithMusic()
         lockScreenDuringAWait()
         lockScreenOfAQuietTransfer()
+        powerPolicy()
         try storage()
         print("DownloadQueue checks passed")
     }
@@ -795,6 +796,47 @@ enum DownloadQueueTests {
         let former = begin(&queue)
         _ = queue.progressed(former, received: 10, expected: 100, now: start)
         precondition(look(&queue, at: 100) == nil && shown(queue, former) == .downloading)
+    }
+
+    static func powerPolicy() {
+        var queue = filled(title("a"), title("direct", options: nil))
+        queue.applyPowerPolicy(
+            allowMetered: false,
+            requireCharging: true,
+            requireBatteryNotLow: true,
+            pauseOnPowerSave: true,
+            powerSavingMode: true
+        )
+        let managed = queue.entries[0].options!
+        precondition(!managed.allowMetered)
+        precondition(managed.requireCharging == true)
+        precondition(managed.requireBatteryNotLow == true)
+        precondition(managed.pauseOnPowerSave == true)
+        precondition(managed.powerSavingMode == true)
+        precondition(queue.entries[1].options == nil)
+
+        func waiting() -> (DownloadQueue, UUID) {
+            var q = filled(title("a"))
+            _ = q.fail(begin(&q), .unreachable, keptBytes: 700, now: start)
+            let id = begin(&q)
+            precondition(state(q, id) == .waiting && q[id]!.hasTransfer)
+            return (q, id)
+        }
+
+        var powerSaving = title("a")
+        powerSaving.options!.powerSavingMode = true
+        var chargingOnly = title("a")
+        chargingOnly.options!.requireCharging = true
+        var pauseLowPower = title("a")
+        pauseLowPower.options!.pauseOnPowerSave = true
+        for change in [powerSaving, chargingOnly, pauseLowPower] {
+            var (q, id) = waiting()
+            let oldAttempt = q[id]!.attempt!
+            try! q.enqueue(change)
+            precondition(q.id(attempt: oldAttempt, sessionTaskId: 0) == nil)
+            precondition(state(q, id) == .queued && q[id]!.attempt == nil)
+            precondition(q[id]!.options == change.options)
+        }
     }
 
     static func storage() throws {

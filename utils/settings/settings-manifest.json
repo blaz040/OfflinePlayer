@@ -394,6 +394,18 @@
           "settings": [
             "showDownloadLiveActivity"
           ]
+        },
+        {
+          "id": "power-saving",
+          "title": "Power saving",
+          "description": "Control when background downloads run and reduce battery wakeups on mobile.",
+          "settings": [
+            "downloadWifiOnly",
+            "downloadOnlyWhileCharging",
+            "downloadPauseOnLowBattery",
+            "downloadPauseInPowerSaveMode",
+            "downloadPowerSavingMode"
+          ]
         }
       ]
     },
@@ -1820,6 +1832,191 @@
         "android": true,
         "tvos": "A TV remote does not vibrate",
         "androidtv": "A TV remote does not vibrate"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "downloadOnlyWhileCharging",
+      "type": "boolean",
+      "default": false,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Only while charging",
+      "description": "Hold queued downloads until your device is plugged into power.",
+      "page": "downloads",
+      "group": "power-saving",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No downloads on TV",
+        "androidtv": "No downloads on TV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "downloadPauseInPowerSaveMode",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Pause in Battery Saver",
+      "description": "Defer downloads while Battery Saver or Low Power Mode is turned on.",
+      "page": "downloads",
+      "group": "power-saving",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No downloads on TV",
+        "androidtv": "No downloads on TV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "downloadPauseOnLowBattery",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Pause on low battery",
+      "description": "Defer downloads while the battery is low and resume automatically later.",
+      "page": "downloads",
+      "group": "power-saving",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No downloads on TV",
+        "androidtv": "No downloads on TV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "downloadPowerSavingMode",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Power-saving transfers",
+      "description": "Use larger batched writes, fewer progress wakeups, gentler retries, and respect Low Data Mode.",
+      "page": "downloads",
+      "group": "power-saving",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No downloads on TV",
+        "androidtv": "No downloads on TV"
+      },
+      "control": {
+        "kind": "switch"
+      },
+      "bounds": null,
+      "step": null,
+      "unit": null,
+      "dependsOn": null,
+      "internal": null,
+      "scope": "device"
+    },
+    {
+      "key": "downloadWifiOnly",
+      "type": "boolean",
+      "default": true,
+      "hasDefault": true,
+      "noDefaultReason": null,
+      "wireDefault": null,
+      "wireNote": null,
+      "value": {
+        "kind": "boolean",
+        "name": null,
+        "members": null
+      },
+      "declared": true,
+      "notDeclaredReason": null,
+      "secret": false,
+      "onlyLocked": null,
+      "title": "Wi-Fi only",
+      "description": "Download only on unmetered networks to save mobile data and radio power.",
+      "page": "downloads",
+      "group": "power-saving",
+      "platforms": {
+        "ios": true,
+        "android": true,
+        "tvos": "No downloads on TV",
+        "androidtv": "No downloads on TV"
       },
       "control": {
         "kind": "switch"

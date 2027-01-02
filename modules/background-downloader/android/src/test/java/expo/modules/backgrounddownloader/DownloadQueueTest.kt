@@ -1167,4 +1167,48 @@ class DownloadQueueTest {
     assertEquals(listOf("failed 1 a file_changed 0"), listener.take())
     assertEquals(emptyList<String>(), queue.states())
   }
+
+  @Test
+  fun `unplugging interrupts a running charging-only download and keeps bytes until reconnected`() {
+    val queue = open()
+    val item = title("a").copy(
+      powerPolicy = PowerPolicy(requireCharging = true, powerSavingMode = true)
+    )
+    queue.onPower(PowerAccess(isCharging = true))
+    assertEquals(1, queue.enqueue(item))
+    assertTrue(transfers.single().request.powerSavingMode)
+    assertTrue(host.status.requiresCharging)
+
+    queue.onPower(PowerAccess(isCharging = false))
+    assertTrue(transfers.single().stopped)
+    end(TransferResult.Stopped(keptBytes = 128))
+
+    assertEquals(listOf("a 1 waiting"), queue.states())
+    assertEquals(128L, saved().downloads.single().keptBytes)
+    assertFalse(host.status.needsAwake)
+
+    queue.onPower(PowerAccess(isCharging = true))
+    assertEquals(listOf("a 1 running"), queue.states())
+    assertTrue(transfers.last().request.resume)
+    assertEquals(2, transfers.size)
+  }
+
+  @Test
+  fun `updatePowerPolicy pauses running download when power saver constraint is turned on`() {
+    val queue = open()
+    queue.onPower(PowerAccess(isCharging = false, isPowerSaveMode = true))
+    assertEquals(1, queue.enqueue(title("a").copy(powerPolicy = PowerPolicy(pauseOnPowerSave = false))))
+
+    queue.updatePowerPolicy(
+      allowMetered = false,
+      policy = PowerPolicy(pauseOnPowerSave = true, powerSavingMode = true)
+    )
+    assertTrue(transfers.single().stopped)
+    end(TransferResult.Stopped(keptBytes = 64))
+
+    assertEquals(listOf("a 1 waiting"), queue.states())
+    assertEquals(64L, saved().downloads.single().keptBytes)
+    assertTrue(saved().downloads.single().powerPolicy.pauseOnPowerSave)
+    assertFalse(saved().downloads.single().allowMetered)
+  }
 }

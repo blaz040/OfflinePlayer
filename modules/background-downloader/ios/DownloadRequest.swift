@@ -7,7 +7,12 @@ enum DownloadRequest {
   private static let timeout: TimeInterval = 300
 
   /// - Parameter headers: what the app sent, or nil when it is not there to send them.
-  static func make(url: String, headers: [String: String]?, allowMetered: Bool) -> URLRequest? {
+  static func make(
+    url: String,
+    headers: [String: String]?,
+    allowMetered: Bool,
+    powerSavingMode: Bool = false
+  ) -> URLRequest? {
     guard let url = URL(string: url) else { return nil }
     var request = URLRequest(url: url)
     request.httpMethod = "GET"
@@ -15,6 +20,7 @@ enum DownloadRequest {
     // A phone that shares its connection is a metered network too, on Wi-Fi as it may be.
     request.allowsCellularAccess = allowMetered
     request.allowsExpensiveNetworkAccess = allowMetered
+    request.allowsConstrainedNetworkAccess = !powerSavingMode
     // A proxy in front of the server, Cloudflare for one, may put a `.mp4` through its cache and
     // cut it there. It leaves alone a request that carries this header.
     if let token = token(in: url) {
@@ -43,6 +49,7 @@ enum DownloadRequest {
   static func isSame(_ request: URLRequest, as other: URLRequest) -> Bool {
     request.url == other.url
       && request.allowsExpensiveNetworkAccess == other.allowsExpensiveNetworkAccess
+      && request.allowsConstrainedNetworkAccess == other.allowsConstrainedNetworkAccess
       && appHeaders(request.allHTTPHeaderFields) == appHeaders(other.allHTTPHeaderFields)
   }
 

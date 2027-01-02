@@ -42,11 +42,27 @@ struct DownloadMetadataRecord: Record {
 }
 
 /// `ManagedDownloadOptions` (src/BackgroundDownloader.types.ts).
+struct DownloadPowerPolicyRecord: Record {
+  @Field var requireCharging: Bool = false
+  @Field var requireBatteryNotLow: Bool = false
+  @Field var pauseOnPowerSave: Bool = false
+  @Field var powerSavingMode: Bool = false
+}
+
+struct DownloadPowerPolicyUpdateRecord: Record {
+  @Field var allowMetered: Bool = false
+  @Field var requireCharging: Bool = false
+  @Field var requireBatteryNotLow: Bool = false
+  @Field var pauseOnPowerSave: Bool = false
+  @Field var powerSavingMode: Bool = false
+}
+
 struct DownloadOptionsRecord: Record {
   @Field var transcoded: Bool = false
   @Field var keptBytes: Double = 0
   @Field var allowMetered: Bool = false
   @Field var retry: DownloadRetryRecord = DownloadRetryRecord()
+  @Field var powerPolicy: DownloadPowerPolicyRecord?
 
   func toOptions() -> DownloadOptions {
     DownloadOptions(
@@ -54,7 +70,11 @@ struct DownloadOptionsRecord: Record {
       allowMetered: allowMetered,
       retryLimit: retry.limit,
       retryDelays: retry.delaysMs.map { $0 / 1000 },
-      retryInterval: retry.intervalMs / 1000
+      retryInterval: retry.intervalMs / 1000,
+      requireCharging: powerPolicy?.requireCharging,
+      requireBatteryNotLow: powerPolicy?.requireBatteryNotLow,
+      pauseOnPowerSave: powerPolicy?.pauseOnPowerSave,
+      powerSavingMode: powerPolicy?.powerSavingMode
     )
   }
 }
@@ -112,12 +132,17 @@ class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate {
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-    backgroundDownloaderLog.notice("All background session events delivered")
+    let identifier =
+      session.configuration.identifier ?? BackgroundDownloaderModule.primarySessionIdentifier
+    backgroundDownloaderLog.notice(
+      "All background session events delivered for \(identifier, privacy: .public)"
+    )
     DispatchQueue.main.async {
-      if let completion = BackgroundDownloaderModule.backgroundCompletionHandler {
+      if let completion = BackgroundDownloaderModule.backgroundCompletionHandlers.removeValue(
+        forKey: identifier
+      ) {
         backgroundDownloaderLog.notice("Calling stored background completion handler")
         completion()
-        BackgroundDownloaderModule.backgroundCompletionHandler = nil
       } else {
         backgroundDownloaderLog.notice(
           "No background completion handler stored (foreground delivery)"
@@ -128,7 +153,10 @@ class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate {
 }
 
 public class BackgroundDownloaderModule: Module {
-  fileprivate static var backgroundCompletionHandler: (() -> Void)?
+  static let primarySessionIdentifier = "com.fredrikburmester.streamyfin.backgrounddownloader"
+  static let powerSaveSessionIdentifier =
+    "com.fredrikburmester.streamyfin.backgrounddownloader.powersave"
+  fileprivate static var backgroundCompletionHandlers: [String: () -> Void] = [:]
 
   /// Confines every piece of mutable download state below. The module is entered from several
   /// unrelated execution contexts — Expo function bodies, the URLSession delegate queue, and
@@ -139,6 +167,7 @@ public class BackgroundDownloaderModule: Module {
     label: "com.fredrikburmester.streamyfin.backgrounddownloader.state"
   )
   private var session: URLSession?
+  private var discretionarySession: URLSession?
   private var sessionDelegate: DownloadSessionDelegate?
   private var queue = DownloadQueue()
   private var lastProgressTime: [Int: Date] = [:]
@@ -218,6 +247,20 @@ public class BackgroundDownloaderModule: Module {
           self.readQueueLocked()
           self.goOnAfterReadLocked()
         }
+      }
+    }
+
+    Function("setPowerPolicy") { (policy: DownloadPowerPolicyUpdateRecord) in
+      self.stateQueue.sync {
+        self.queue.applyPowerPolicy(
+          allowMetered: policy.allowMetered,
+          requireCharging: policy.requireCharging,
+          requireBatteryNotLow: policy.requireBatteryNotLow,
+          pauseOnPowerSave: policy.pauseOnPowerSave,
+          powerSavingMode: policy.powerSavingMode
+        )
+        if self.isQueueRead { self.taskStore.save(self.queue) }
+        self.advanceLocked()
       }
     }
 
@@ -388,7 +431,7 @@ public class BackgroundDownloaderModule: Module {
 
   private func initializeSessionLocked() {
     let config = URLSessionConfiguration.background(
-      withIdentifier: "com.fredrikburmester.streamyfin.backgrounddownloader"
+      withIdentifier: Self.primarySessionIdentifier
     )
     // Each request says for itself (DownloadRequest.swift).
     config.allowsCellularAccess = true
@@ -402,12 +445,25 @@ public class BackgroundDownloaderModule: Module {
       delegateQueue: nil
     )
 
-    backgroundDownloaderLog.notice("Background URLSession initialized")
+    let powerConfig = URLSessionConfiguration.background(
+      withIdentifier: Self.powerSaveSessionIdentifier
+    )
+    powerConfig.allowsCellularAccess = true
+    powerConfig.sessionSendsLaunchEvents = true
+    powerConfig.isDiscretionary = true
+    self.discretionarySession = URLSession(
+      configuration: powerConfig,
+      delegate: self.sessionDelegate,
+      delegateQueue: nil
+    )
+
+    backgroundDownloaderLog.notice("Background URLSessions initialized")
   }
 
   // MARK: - The queue (stateQueue-confined)
 
   private static let progressInterval: TimeInterval = 0.5
+  private static let powerSavingProgressInterval: TimeInterval = 2.0
   private static let progressLogInterval: TimeInterval = 10
   /// How often a title short of space looks for room.
   private static let roomInterval: TimeInterval = 60
@@ -472,7 +528,8 @@ public class BackgroundDownloaderModule: Module {
   /// Starts whatever can start. Called after everything that happens to a download.
   private func advanceLocked() {
     while let session, let next = queue.nextStart(now: Date(), freeSpace: freeSpace()) {
-      startLocked(next.id, notBefore: next.notBefore, in: session)
+      let targetSession = queue[next.id].map { preferredSession(for: $0, default: session) } ?? session
+      startLocked(next.id, notBefore: next.notBefore, in: targetSession)
     }
     queueDidChangeLocked()
 
@@ -507,13 +564,24 @@ public class BackgroundDownloaderModule: Module {
     }
   }
 
+  private func preferredSession(for entry: DownloadEntry, default primary: URLSession) -> URLSession {
+    guard let discretionary = discretionarySession, let options = entry.options else {
+      return primary
+    }
+    let wantsDiscretionary =
+      options.requireCharging == true
+      || (options.pauseOnPowerSave == true && ProcessInfo.processInfo.isLowPowerModeEnabled)
+    return wantsDiscretionary ? discretionary : primary
+  }
+
   private func startLocked(_ id: UUID, notBefore: Date?, in session: URLSession) {
     guard let entry = queue[id] else { return }
     guard
       let request = DownloadRequest.make(
         url: entry.url,
         headers: entry.headers,
-        allowMetered: entry.options?.allowMetered ?? true
+        allowMetered: entry.options?.allowMetered ?? true,
+        powerSavingMode: entry.options?.powerSavingMode ?? false
       )
     else {
       failLocked(id, .other, keptBytes: 0, message: "Invalid URL")
@@ -572,16 +640,25 @@ public class BackgroundDownloaderModule: Module {
   private func activeDownloads(completion: @escaping ([[String: Any]]) -> Void) {
     stateQueue.async {
       let expected = self.queue.entries.filter { $0.options == nil && $0.hasTransfer }
-      guard let session = self.session, !expected.isEmpty else {
+      let sessions = [self.session, self.discretionarySession].compactMap { $0 }
+      guard !sessions.isEmpty, !expected.isEmpty else {
         completion(self.queue.entries.map(Self.payload))
         return
       }
-      session.getAllTasks { tasks in
-        self.stateQueue.async {
-          let found = Set(tasks.compactMap(self.titleId))
-          let lost = Set(expected.map(\.id)).subtracting(found)
-          completion(self.queue.entries.filter { !lost.contains($0.id) }.map(Self.payload))
+      let group = DispatchGroup()
+      var found = Set<UUID>()
+      for currentSession in sessions {
+        group.enter()
+        currentSession.getAllTasks { tasks in
+          self.stateQueue.async {
+            found.formUnion(tasks.compactMap(self.titleId))
+            group.leave()
+          }
         }
+      }
+      group.notify(queue: self.stateQueue) {
+        let lost = Set(expected.map(\.id)).subtracting(found)
+        completion(self.queue.entries.filter { !lost.contains($0.id) }.map(Self.payload))
       }
     }
   }
@@ -613,7 +690,8 @@ public class BackgroundDownloaderModule: Module {
         return
       }
       // Asked twice, the second would find no transfer and give up what the first is getting.
-      guard let session = self.session, let id = self.queue.pausing(where: isPaused),
+      let sessions = [self.session, self.discretionarySession].compactMap { $0 }
+      guard !sessions.isEmpty, let id = self.queue.pausing(where: isPaused),
         self.pausing[id] == nil
       else {
         completion(nil)
@@ -649,17 +727,29 @@ public class BackgroundDownloaderModule: Module {
           completion(keptBytes)
         }
       }
-      session.getAllTasks { tasks in
-        self.stateQueue.async {
-          let task = tasks.first {
-            self.queue.id(attempt: $0.taskDescription, sessionTaskId: $0.taskIdentifier) == id
+      let group = DispatchGroup()
+      var foundTask: URLSessionDownloadTask?
+      for currentSession in sessions {
+        group.enter()
+        currentSession.getAllTasks { tasks in
+          self.stateQueue.async {
+            if foundTask == nil,
+              let task = tasks.first(where: {
+                self.queue.id(attempt: $0.taskDescription, sessionTaskId: $0.taskIdentifier) == id
+              }) as? URLSessionDownloadTask
+            {
+              foundTask = task
+            }
+            group.leave()
           }
-          guard let task = task as? URLSessionDownloadTask else {
-            finish(nil)
-            return
-          }
-          task.cancel { finish($0) }
         }
+      }
+      group.notify(queue: self.stateQueue) {
+        guard let task = foundTask else {
+          finish(nil)
+          return
+        }
+        task.cancel { finish($0) }
       }
     }
   }
@@ -680,9 +770,11 @@ public class BackgroundDownloaderModule: Module {
   /// leaves them to the next one.
   private func cancelUnknownTransfersLocked() {
     guard isQueueRead else { return }
-    session?.getAllTasks { tasks in
-      self.stateQueue.async {
-        for task in tasks where self.titleId(of: task) == nil { task.cancel() }
+    for currentSession in [session, discretionarySession].compactMap({ $0 }) {
+      currentSession.getAllTasks { tasks in
+        self.stateQueue.async {
+          for task in tasks where self.titleId(of: task) == nil { task.cancel() }
+        }
       }
     }
   }
@@ -730,7 +822,11 @@ public class BackgroundDownloaderModule: Module {
         self.lastProgressLogTime = now
       }
       let last = self.lastProgressTime[taskId] ?? .distantPast
-      guard now.timeIntervalSince(last) >= Self.progressInterval else { return }
+      let progressInterval =
+        entry.options?.powerSavingMode == true
+        ? Self.powerSavingProgressInterval
+        : Self.progressInterval
+      guard now.timeIntervalSince(last) >= progressInterval else { return }
       self.lastProgressTime[taskId] = now
       self.send("onDownloadProgress", about: entry, [
         "bytesWritten": bytesWritten,
@@ -843,29 +939,38 @@ public class BackgroundDownloaderModule: Module {
   /// looks in a row, so that one whose end is still on its way is left alone.
   private func lookForLostTransfersLocked(missingBefore: Set<String>? = nil) {
     let expected = queue.entries.filter { $0.hasTransfer && pausing[$0.id] == nil }
-    guard let session, !expected.isEmpty else { return }
-    session.getAllTasks { tasks in
-      self.stateQueue.async {
-        let found = Set(tasks.compactMap(self.titleId))
-        let missing = expected.filter { !found.contains($0.id) }
-        guard !missing.isEmpty else { return }
-        guard let missingBefore else {
-          self.stateQueue.asyncAfter(deadline: .now() + Self.lostTransferDelay) {
-            self.lookForLostTransfersLocked(missingBefore: Set(missing.map(Self.transferName)))
-          }
-          return
+    let sessions = [session, discretionarySession].compactMap { $0 }
+    guard !sessions.isEmpty, !expected.isEmpty else { return }
+    let group = DispatchGroup()
+    var found = Set<UUID>()
+    for currentSession in sessions {
+      group.enter()
+      currentSession.getAllTasks { tasks in
+        self.stateQueue.async {
+          found.formUnion(tasks.compactMap(self.titleId))
+          group.leave()
         }
-        for entry in missing
-        where missingBefore.contains(Self.transferName(of: entry))
-          && self.queue[entry.id].map(Self.transferName) == Self.transferName(of: entry)
-        {
-          backgroundDownloaderLog.error("Transfer of download \(entry.taskId ?? -1) is gone")
-          if self.queue.interrupt(entry.id, keptBytes: 0, now: Date()) == nil {
-            self.forgetProgressLocked(of: entry)
-          }
-        }
-        self.advanceLocked()
       }
+    }
+    group.notify(queue: self.stateQueue) {
+      let missing = expected.filter { !found.contains($0.id) }
+      guard !missing.isEmpty else { return }
+      guard let missingBefore else {
+        self.stateQueue.asyncAfter(deadline: .now() + Self.lostTransferDelay) {
+          self.lookForLostTransfersLocked(missingBefore: Set(missing.map(Self.transferName)))
+        }
+        return
+      }
+      for entry in missing
+      where missingBefore.contains(Self.transferName(of: entry))
+        && self.queue[entry.id].map(Self.transferName) == Self.transferName(of: entry)
+      {
+        backgroundDownloaderLog.error("Transfer of download \(entry.taskId ?? -1) is gone")
+        if self.queue.interrupt(entry.id, keptBytes: 0, now: Date()) == nil {
+          self.forgetProgressLocked(of: entry)
+        }
+      }
+      self.advanceLocked()
     }
   }
 
@@ -934,8 +1039,11 @@ public class BackgroundDownloaderModule: Module {
     #endif
   }
 
-  static func setBackgroundCompletionHandler(_ handler: @escaping () -> Void) {
-    BackgroundDownloaderModule.backgroundCompletionHandler = handler
+  static func setBackgroundCompletionHandler(
+    _ handler: @escaping () -> Void,
+    for identifier: String = primarySessionIdentifier
+  ) {
+    BackgroundDownloaderModule.backgroundCompletionHandlers[identifier] = handler
   }
 
   // MARK: - Live Activity

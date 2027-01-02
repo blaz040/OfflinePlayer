@@ -20,7 +20,9 @@ internal class TransferRequest(
   /** The server converts the file as it sends it: there is no byte to resume from. */
   val transcoded: Boolean,
   /** Continue what an earlier transfer left. Without it, that is deleted. */
-  val resume: Boolean
+  val resume: Boolean,
+  /** Use larger 128 KB I/O buffers and throttled 2 s progress updates to reduce wakeups. */
+  val powerSavingMode: Boolean = false
 )
 
 internal sealed interface TransferResult {
@@ -180,14 +182,16 @@ internal class FileTransfer(
     output.use {
       onProgress(bytesWritten, totalBytes)
       var lastProgress = System.nanoTime()
-      val buffer = ByteArray(BUFFER_BYTES)
+      val buffer = ByteArray(if (request.powerSavingMode) POWER_SAVING_BUFFER_BYTES else BUFFER_BYTES)
+      val progressIntervalNs =
+        if (request.powerSavingMode) POWER_SAVING_PROGRESS_INTERVAL_NS else PROGRESS_INTERVAL_NS
       while (true) {
         val count = receiving { input.read(buffer) }
         if (count < 0) break
         output.write(buffer, 0, count)
         bytesWritten += count
         val now = System.nanoTime()
-        if (now - lastProgress >= PROGRESS_INTERVAL_NS) {
+        if (now - lastProgress >= progressIntervalNs) {
           onProgress(bytesWritten, totalBytes)
           lastProgress = now
         }
@@ -245,7 +249,9 @@ internal class FileTransfer(
 
   private companion object {
     const val BUFFER_BYTES = 8192
+    const val POWER_SAVING_BUFFER_BYTES = 131_072
     const val PROGRESS_INTERVAL_NS = 500_000_000L
+    const val POWER_SAVING_PROGRESS_INTERVAL_NS = 2_000_000_000L
     val WEB_PAGES = setOf("text/html", "application/xhtml+xml")
     val CONTENT_RANGE = Regex("""bytes (\d+)-(\d+)/(\d+|\*)""")
   }

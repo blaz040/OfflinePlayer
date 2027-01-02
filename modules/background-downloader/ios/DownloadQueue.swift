@@ -24,6 +24,10 @@ struct DownloadOptions: Codable, Equatable {
   var retryLimit: Int
   var retryDelays: [TimeInterval]
   var retryInterval: TimeInterval
+  var requireCharging: Bool? = nil
+  var requireBatteryNotLow: Bool? = nil
+  var pauseOnPowerSave: Bool? = nil
+  var powerSavingMode: Bool? = nil
 }
 
 /// A download that failed for good, kept for an app that was not there to hear it. The address
@@ -165,6 +169,9 @@ struct DownloadEntry: Codable {
   /// went with the process are taken for the same: the transfer still has them.
   fileprivate func isOutdated(by entry: DownloadEntry) -> Bool {
     url != entry.url || options?.allowMetered != entry.options?.allowMetered
+      || options?.powerSavingMode != entry.options?.powerSavingMode
+      || options?.requireCharging != entry.options?.requireCharging
+      || options?.pauseOnPowerSave != entry.options?.pauseOnPowerSave
       || needsAppHeaders != entry.needsAppHeaders
       || (isReady
         && DownloadRequest.appHeaders(headers) != DownloadRequest.appHeaders(entry.headers))
@@ -352,6 +359,24 @@ struct DownloadQueue: Codable {
   mutating func takeFailed() -> [FailedDownload] {
     defer { failures.removeAll() }
     return failures
+  }
+
+  mutating func applyPowerPolicy(
+    allowMetered: Bool,
+    requireCharging: Bool,
+    requireBatteryNotLow: Bool,
+    pauseOnPowerSave: Bool,
+    powerSavingMode: Bool
+  ) {
+    for index in entries.indices {
+      guard var options = entries[index].options else { continue }
+      options.allowMetered = allowMetered
+      options.requireCharging = requireCharging
+      options.requireBatteryNotLow = requireBatteryNotLow
+      options.pauseOnPowerSave = pauseOnPowerSave
+      options.powerSavingMode = powerSavingMode
+      entries[index].options = options
+    }
   }
 
   // MARK: - What starts

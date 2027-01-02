@@ -425,9 +425,22 @@ describe("the interface page", () => {
 });
 
 describe("the downloads page", () => {
-  it("is the Live Activity, which only an iPhone has", () => {
-    expect(rowsOf("downloads", "ios")).toEqual(["showDownloadLiveActivity"]);
-    expect(rowsOf("downloads", "android")).toEqual([]);
+  it("shows Live Activity on iOS and power-saving controls on both phones", () => {
+    expect(rowsOf("downloads", "ios")).toEqual([
+      "showDownloadLiveActivity",
+      "downloadWifiOnly",
+      "downloadOnlyWhileCharging",
+      "downloadPauseOnLowBattery",
+      "downloadPauseInPowerSaveMode",
+      "downloadPowerSavingMode",
+    ]);
+    expect(rowsOf("downloads", "android")).toEqual([
+      "downloadWifiOnly",
+      "downloadOnlyWhileCharging",
+      "downloadPauseOnLowBattery",
+      "downloadPauseInPowerSaveMode",
+      "downloadPowerSavingMode",
+    ]);
   });
 });
 

@@ -84,7 +84,8 @@ class BackgroundDownloaderModule : Module() {
           transcoded = options.transcoded,
           keptBytes = options.keptBytes.toLong(),
           allowMetered = options.allowMetered,
-          retry = options.retry?.toPolicy()
+          retry = options.retry?.toPolicy(),
+          powerPolicy = options.powerPolicy?.toPolicy() ?: PowerPolicy()
         )
       )
     }
@@ -119,6 +120,10 @@ class BackgroundDownloaderModule : Module() {
 
     AsyncFunction("getActiveDownloads") {
       (downloads.queue.active() + downloads.direct.active()).map(DownloadEvents::active)
+    }
+
+    Function("setPowerPolicy") { policy: PowerPolicyUpdateRecord ->
+      downloads.updatePowerPolicy(policy.allowMetered, policy.toPolicy())
     }
   }
 

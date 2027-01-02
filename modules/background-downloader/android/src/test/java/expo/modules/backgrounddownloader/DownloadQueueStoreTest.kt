@@ -187,4 +187,21 @@ class DownloadQueueStoreTest {
       store().load().downloads.map { it.access }
     )
   }
+
+  @Test
+  fun `powerPolicy round trips and defaults cleanly for legacy entries`() {
+    val custom = PowerPolicy(
+      requireCharging = true,
+      requireBatteryNotLow = true,
+      pauseOnPowerSave = true,
+      powerSavingMode = true
+    )
+    save(managed("a").copy(powerPolicy = custom))
+    assertEquals(custom, store().load().downloads.single().powerPolicy)
+
+    val root = JSONObject(file.readText())
+    root.getJSONArray("queue").getJSONObject(0).remove("powerPolicy")
+    file.writeText(root.toString())
+    assertEquals(PowerPolicy(), store().load().downloads.single().powerPolicy)
+  }
 }

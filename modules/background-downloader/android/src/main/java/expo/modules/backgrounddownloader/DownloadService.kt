@@ -70,16 +70,20 @@ class DownloadService : Service() {
     false
   }
 
-  /** No timeout: a transfer can run for hours, and the keeper says when it is over. */
+  /** Finite safety timeout refreshed while downloads need the CPU awake. */
   @Synchronized
   private fun keepAwake(needed: Boolean) {
     val lock = wakeLock ?: return
-    if (needed == lock.isHeld) return
-    if (needed) lock.acquire() else lock.release()
+    if (needed) {
+      lock.acquire(WAKE_LOCK_TIMEOUT_MS)
+    } else if (lock.isHeld) {
+      lock.release()
+    }
   }
 
   private companion object {
     const val TAG = "DownloadService"
     const val WAKE_LOCK_TAG = "Streamyfin::DownloadWakeLock"
+    const val WAKE_LOCK_TIMEOUT_MS = 30L * 60L * 1000L
   }
 }

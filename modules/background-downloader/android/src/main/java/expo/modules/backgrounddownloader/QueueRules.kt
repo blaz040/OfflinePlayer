@@ -53,6 +53,20 @@ internal object QueueRules {
   fun allowsMetered(download: QueuedDownload): Boolean =
     download.retry == null || download.allowMetered
 
+  fun missesPower(download: QueuedDownload, power: PowerAccess): Boolean {
+    if (download.retry == null) return false
+    val p = download.powerPolicy
+    return (p.requireCharging && !power.isCharging) ||
+      (p.requireBatteryNotLow && power.isBatteryLow) ||
+      (p.pauseOnPowerSave && power.isPowerSaveMode)
+  }
+
+  fun requiresCharging(download: QueuedDownload): Boolean =
+    download.retry != null && download.powerPolicy.requireCharging
+
+  fun requiresBatteryNotLow(download: QueuedDownload): Boolean =
+    download.retry != null && download.powerPolicy.requireBatteryNotLow
+
   /** Whether it can get further without the app. */
   fun goesOnAlone(download: QueuedDownload): Boolean = download.access != null &&
     (download.state != QueueState.WAITING_SPACE || download.retryAt != null)
@@ -65,14 +79,18 @@ internal object QueueRules {
    * Whether nothing moves until a server is back or the disk has room, and has not for a while.
    * Not for a queue that only waits for its network: the system watches that by itself.
    */
-  fun isLongWait(downloads: List<QueuedDownload>, network: NetworkAccess): Boolean {
+  fun isLongWait(
+    downloads: List<QueuedDownload>,
+    network: NetworkAccess,
+    power: PowerAccess = PowerAccess()
+  ): Boolean {
     val alone = downloads.filter(::goesOnAlone)
     // The next ones cannot start then, see nextToStart().
     val isHeld = alone.any(::holdsForSpace)
     return alone.any(::hasWaitedLong) && alone.all {
       when (it.state) {
         QueueState.RUNNING -> false
-        QueueState.QUEUED -> isHeld || missesNetwork(it, network)
+        QueueState.QUEUED -> isHeld || missesNetwork(it, network) || missesPower(it, power)
         QueueState.WAITING_SERVER -> hasWaitedLong(it) || (isHeld && !isShortWait(it))
         QueueState.WAITING_SPACE -> hasWaitedLong(it)
       }
@@ -97,7 +115,8 @@ internal object QueueRules {
     keptBytes: Long,
     network: NetworkAccess,
     now: Long,
-    received: Long = keptBytes
+    received: Long = keptBytes,
+    power: PowerAccess = PowerAccess()
   ): QueuedDownload? {
     val download = withKeptBytes(running, keptBytes)
     val rule = ruleFor(failure)
@@ -120,8 +139,10 @@ internal object QueueRules {
       // The looks at the disk, from here on: the tries on a server are over.
       return download.copy(state = QueueState.WAITING_SPACE, tries = 1, retryAt = retryAt)
     }
-    // Without the network it needs, a transfer cannot do anything but break.
-    if (missesNetwork(download, network)) return download.copy(state = QueueState.QUEUED)
+    // Without the network or power it needs, a transfer cannot do anything but break.
+    if (missesNetwork(download, network) || missesPower(download, power)) {
+      return download.copy(state = QueueState.QUEUED)
+    }
 
     val counted = rule == Rule.COUNT
     if (counted && download.attempts >= retry.limit) {
@@ -205,11 +226,12 @@ internal object QueueRules {
   fun nextToStart(
     downloads: List<QueuedDownload>,
     network: NetworkAccess,
-    now: Long
+    now: Long,
+    power: PowerAccess = PowerAccess()
   ): QueuedDownload? {
     if (downloads.any { it.state == QueueState.RUNNING }) return null
     val reachable = downloads.filter { it.access != null }
-    val ready = reachable.filterNot { missesNetwork(it, network) }
+    val ready = reachable.filterNot { missesNetwork(it, network) || missesPower(it, power) }
 
     ready.firstOrNull { isShortWait(it) && isDue(it, now) }?.let { return it }
     if (reachable.any { holdsForSpace(it) || isShortWait(it) }) return null
@@ -231,6 +253,7 @@ internal object QueueRules {
     return download.copy(
       access = request.access, details = request.details, transcoded = request.transcoded,
       allowMetered = request.allowMetered, retry = request.retry,
+      powerPolicy = request.powerPolicy,
       state = QueueState.QUEUED, tries = 0, retryAt = null, failsAt = null,
       keptBytes = if (sameFile) download.keptBytes else 0,
       reachedBytes = if (sameFile) download.reachedBytes else 0,

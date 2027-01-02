@@ -91,6 +91,7 @@ export const nativeDownloaderModule = (): {
     cancelQueuedDownload: note("cancelQueuedDownload"),
     cancelAllDownloads: note("cancelAllDownloads"),
     getActiveDownloads: async () => active,
+    setPowerPolicy: note("setPowerPolicy"),
     forgetPausedDownload: note("forgetPausedDownload"),
     rejectLiveActivity: note("rejectLiveActivity"),
     setLiveActivityEnabled: () => {},

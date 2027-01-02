@@ -353,4 +353,20 @@ class FileTransferTest {
     assertEquals(TransferResult.Completed, transfer(resume = false).run())
     assertArrayEquals(content, destination.readBytes())
   }
+
+  @Test
+  fun powerSavingModeTransfersWholeFileWithLargerBufferAndThrottledProgress() {
+    serve()
+    val url = server.url("/Items/1/Download").toString()
+    val progressEvents = mutableListOf<Long>()
+    val result = FileTransfer(
+      client,
+      TransferRequest(url, destination, emptyMap(), transcoded = false, resume = true, powerSavingMode = true),
+      onProgress = { bytes, _ -> progressEvents += bytes }
+    ).run()
+    assertEquals(TransferResult.Completed, result)
+    assertArrayEquals(content, destination.readBytes())
+    assertEquals(content.size.toLong(), progressEvents.last())
+    assertTrue("Expected throttled progress updates, got ${progressEvents.size}", progressEvents.size <= 3)
+  }
 }

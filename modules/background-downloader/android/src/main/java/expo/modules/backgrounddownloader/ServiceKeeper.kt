@@ -1,5 +1,12 @@
 package expo.modules.backgrounddownloader
 
+/** Constraints passed to JobScheduler when scheduling background downloads. */
+internal data class JobConstraints(
+  val allowsMetered: Boolean = true,
+  val requiresCharging: Boolean = false,
+  val requiresBatteryNotLow: Boolean = false
+)
+
 /** What the downloads ask of the service that keeps the process alive. */
 internal data class ServiceNeed(
   val needsAwake: Boolean,
@@ -45,6 +52,7 @@ internal class ServiceKeeper(
   interface Service {
     /** Whether it also runs on mobile data. */
     val allowsMetered: Boolean get() = true
+    val constraints: JobConstraints get() = JobConstraints(allowsMetered = allowsMetered)
 
     fun show(need: ServiceNeed)
 
@@ -61,9 +69,10 @@ internal class ServiceKeeper(
 
   private var service: Service? = null
   private var permission = QueuePermission()
+  private var startConstraints: ((JobConstraints) -> Boolean)? = null
 
-  /** Whether the one on its way allows mobile data, null when none is. */
-  private var starting: Boolean? = null
+  /** Constraints of the job on its way, null when none is. */
+  private var starting: JobConstraints? = null
 
   /** Kept until [allow], or each step of a running transfer would ask again. */
   private var isRefused = false
@@ -207,14 +216,21 @@ internal class ServiceKeeper(
     current?.show(ServiceNeed(queue.needsAwake || direct > 0, queue.shown))
 
     val needsMetered = !isJob || queue.allowsMetered || direct > 0
+    val needsCharging = isJob && direct == 0 && queue.requiresCharging
+    val needsBatteryNotLow = isJob && direct == 0 && queue.requiresBatteryNotLow
+    val desired = JobConstraints(needsMetered, needsCharging, needsBatteryNotLow)
     val waitsForUnmetered = !needsMetered && queue.network == NetworkAccess.METERED
-    val allowsMetered = starting ?: current?.allowsMetered
-    if (allowsMetered != null &&
-      (allowsMetered == needsMetered || (allowsMetered && !waitsForUnmetered))
+    val active = starting ?: current?.constraints
+    if (active != null &&
+      (active == desired ||
+        (active.allowsMetered && !waitsForUnmetered &&
+          active.requiresCharging == desired.requiresCharging &&
+          active.requiresBatteryNotLow == desired.requiresBatteryNotLow))
     ) return !isJob || starting == null
     if (!isRefused) {
-      if (start(needsMetered)) {
-        starting = needsMetered
+      val accepted = startConstraints?.invoke(desired) ?: start(desired.allowsMetered)
+      if (accepted) {
+        starting = desired
         isScheduled = isJob
         givenBack = null
         needsApp = false
@@ -252,5 +268,21 @@ internal class ServiceKeeper(
     isScheduled = false
     givenBack = null
     starting = null
+  }
+
+  companion object {
+    fun withConstraints(
+      isJob: Boolean = false,
+      cancel: () -> Unit = {},
+      isBarred: () -> Boolean = { false },
+      isPending: () -> Boolean = { true },
+      start: (JobConstraints) -> Boolean
+    ): ServiceKeeper = ServiceKeeper(
+      isJob = isJob,
+      cancel = cancel,
+      isBarred = isBarred,
+      isPending = isPending,
+      start = { allowsMetered -> start(JobConstraints(allowsMetered = allowsMetered)) }
+    ).also { it.startConstraints = start }
   }
 }

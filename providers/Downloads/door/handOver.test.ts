@@ -7,6 +7,8 @@ import {
 } from "@/constants/Downloads";
 import { nativeDownloads } from "@/test-utils/backgroundDownloader";
 import { clearMmkv, fillDisk } from "@/test-utils/mmkv";
+import { storage } from "@/utils/mmkv";
+import { SETTINGS_KEY } from "@/utils/storedSettings";
 import type { DownloadRecord } from "../store/types";
 import { handOver } from "./handOver";
 import {
@@ -100,15 +102,52 @@ describe("handing a title over to native", () => {
       {
         transcoded: false,
         keptBytes: 0,
-        allowMetered: true,
+        allowMetered: false,
+        powerPolicy: {
+          requireCharging: false,
+          requireBatteryNotLow: true,
+          pauseOnPowerSave: true,
+          powerSavingMode: true,
+        },
         retry: {
           limit: DOWNLOAD_ORIGINAL_RETRY_LIMIT,
-          delaysMs: DOWNLOAD_RETRY_DELAYS_MS,
-          intervalMs: DOWNLOAD_RETRY_INTERVAL_MS,
+          delaysMs: [10_000, 30_000, 90_000],
+          intervalMs: 180_000,
           networkLossGraceMs: DOWNLOAD_NETWORK_LOSS_GRACE_MS,
         },
       },
     ]);
+  });
+
+  test("honors stored settings when Wi-Fi-only and power-saving mode are disabled", async () => {
+    storage.set(
+      SETTINGS_KEY,
+      JSON.stringify({
+        downloadWifiOnly: false,
+        downloadOnlyWhileCharging: true,
+        downloadPauseOnLowBattery: false,
+        downloadPauseInPowerSaveMode: false,
+        downloadPowerSavingMode: false,
+      }),
+    );
+    await handOver(record(), transfer, HEADERS);
+    expect(sent()?.[5]).toEqual({
+      transcoded: false,
+      keptBytes: 0,
+      allowMetered: true,
+      powerPolicy: {
+        requireCharging: true,
+        requireBatteryNotLow: false,
+        pauseOnPowerSave: false,
+        powerSavingMode: false,
+      },
+      retry: {
+        limit: DOWNLOAD_ORIGINAL_RETRY_LIMIT,
+        delaysMs: DOWNLOAD_RETRY_DELAYS_MS,
+        intervalMs: DOWNLOAD_RETRY_INTERVAL_MS,
+        networkLossGraceMs: DOWNLOAD_NETWORK_LOSS_GRACE_MS,
+      },
+    });
   });
 
   test("resumes an original from the bytes it kept", async () => {

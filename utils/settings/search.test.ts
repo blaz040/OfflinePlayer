@@ -109,7 +109,14 @@ describe("the search of the settings", () => {
   });
 
   // Cut at its hyphen, "wi" and "fi" are in half of the texts.
-  it.each(["wifi", "wi-fi", "Wi-Fi", "home network", "ssid"])(
+  it.each(["wifi", "wi-fi", "Wi-Fi"])(
+    "finds Wi-Fi download and home network settings by %s",
+    (query) => {
+      expect(found(query)).toEqual(["downloadWifiOnly", "local-network"]);
+    },
+  );
+
+  it.each(["home network", "ssid"])(
     "finds the home networks alone by %s",
     (query) => {
       expect(found(query)).toEqual(["local-network"]);

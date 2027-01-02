@@ -614,4 +614,25 @@ class ServiceKeeperTest {
     assertFalse(jobKeeper.onAppLeft())
     assertNotNull(jobKeeper.onQueue(BUSY))
   }
+
+  @Test
+  fun `propagates charging and battery-not-low constraints to job scheduler`() {
+    val scheduled = mutableListOf<JobConstraints>()
+    val constraintKeeper = ServiceKeeper.withConstraints(isJob = true) { constraints ->
+      scheduled += constraints
+      true
+    }
+    val status = QueueStatus(
+      goesOnAlone = true,
+      needsAwake = false,
+      allowsMetered = false,
+      requiresCharging = true,
+      requiresBatteryNotLow = true
+    )
+    assertNull(constraintKeeper.onQueue(status))
+    assertEquals(
+      listOf(JobConstraints(allowsMetered = false, requiresCharging = true, requiresBatteryNotLow = true)),
+      scheduled
+    )
+  }
 }

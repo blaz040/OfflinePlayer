@@ -71,7 +71,7 @@ const PHONE_PAGES = {
     "logs",
     "about",
   ],
-  // The Downloads page holds the Live Activity alone, which only an iPhone has.
+  // Both phones expose power-saving download controls on the Downloads page.
   android: [
     "playback",
     "gestures",
@@ -84,6 +84,7 @@ const PHONE_PAGES = {
     "home",
     "interface",
     "notifications",
+    "downloads",
     "network",
     "integrations",
     "video-player",

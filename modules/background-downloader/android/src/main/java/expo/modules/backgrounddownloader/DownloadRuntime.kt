@@ -1,11 +1,15 @@
 package expo.modules.backgrounddownloader
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 import android.util.Log
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.core.content.ContextCompat
@@ -40,7 +44,7 @@ internal class DownloadRuntime private constructor(private val context: Context)
     get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 
   private val keeper = if (usesJobs) {
-    ServiceKeeper(
+    ServiceKeeper.withConstraints(
       isJob = true,
       cancel = { DownloadJobService.cancel(context) },
       isBarred = { DownloadJobService.isBarred(context) },
@@ -59,8 +63,11 @@ internal class DownloadRuntime private constructor(private val context: Context)
     val connectivity = context.getSystemService(ConnectivityManager::class.java)
     val network = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
     val store = DownloadQueueStore(File(context.noBackupFilesDir, QUEUE_FILE), KeystoreSecretBox())
-    DownloadQueue(store, this, ToApp(), accessOf(network), ::newTransfer)
-      .also { watchNetwork(connectivity, it) }
+    DownloadQueue(store, this, ToApp(), accessOf(network), readPowerAccess(), ::newTransfer)
+      .also {
+        watchNetwork(connectivity, it)
+        watchPower(it)
+      }
   }
 
   val direct = DirectDownloads(
@@ -84,6 +91,10 @@ internal class DownloadRuntime private constructor(private val context: Context)
 
   /** For a request of the app: the system may let the service start again. */
   fun allow() = keeper.allow()
+
+  fun updatePowerPolicy(allowMetered: Boolean, policy: PowerPolicy) {
+    threads.execute { queue.updatePowerPolicy(allowMetered, policy) }
+  }
 
   fun startDirect(download: QueuedDownload, listener: QueueListener, userInitiated: Boolean): Int {
     val keepsService = userInitiated || !usesJobs
@@ -176,6 +187,41 @@ internal class DownloadRuntime private constructor(private val context: Context)
     }
   }
 
+  private fun watchPower(queue: DownloadQueue) {
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context?, intent: Intent?) {
+        threads.execute { queue.onPower(readPowerAccess()) }
+      }
+    }
+    val filter = IntentFilter().apply {
+      addAction(Intent.ACTION_POWER_CONNECTED)
+      addAction(Intent.ACTION_POWER_DISCONNECTED)
+      addAction(Intent.ACTION_BATTERY_LOW)
+      addAction(Intent.ACTION_BATTERY_OKAY)
+      addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+    }
+    runCatching {
+      ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    }.onFailure { e ->
+      Log.w(TAG, "Cannot follow power state: ${e.javaClass.simpleName}")
+    }
+  }
+
+  private fun readPowerAccess(): PowerAccess {
+    val batteryIntent = runCatching {
+      context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    }.getOrNull()
+    val plugged = batteryIntent?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: -1
+    val isCharging = plugged != 0
+    val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val isBatteryLow = if (level >= 0 && scale > 0) (level * 100) / scale <= LOW_BATTERY_PERCENT else false
+    val isPowerSaveMode = runCatching {
+      context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+    }.getOrDefault(false)
+    return PowerAccess(isCharging, isBatteryLow, isPowerSaveMode)
+  }
+
   private inner class ToApp : QueueListener {
     override fun onStarted(taskId: Int, download: QueuedDownload) {
       app?.onStarted(taskId, download)
@@ -215,6 +261,7 @@ internal class DownloadRuntime private constructor(private val context: Context)
 
     /** What OkHttp by itself runs at once towards one server. */
     private const val MAX_DIRECT_TRANSFERS = 5
+    private const val LOW_BATTERY_PERCENT = 15
 
     @Volatile
     private var instance: DownloadRuntime? = null

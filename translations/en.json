@@ -780,6 +780,20 @@
         "storage": "Storage and cache",
         "logs": "Logs and diagnostics",
         "about": "About"
+      },
+      "downloads": {
+        "power_saving_group": "Power saving",
+        "power_saving_group_hint": "Control when background downloads run and reduce battery wakeups on mobile.",
+        "wifi_only": "Wi-Fi only",
+        "wifi_only_hint": "Download only on unmetered networks to save mobile data and radio power.",
+        "charging_only": "Only while charging",
+        "charging_only_hint": "Hold queued downloads until your device is plugged into power.",
+        "pause_on_low_battery": "Pause on low battery",
+        "pause_on_low_battery_hint": "Defer downloads while the battery is low and resume automatically later.",
+        "pause_in_power_save": "Pause in Battery Saver",
+        "pause_in_power_save_hint": "Defer downloads while Battery Saver or Low Power Mode is turned on.",
+        "power_saving_mode": "Power-saving transfers",
+        "power_saving_mode_hint": "Use larger batched writes, fewer progress wakeups, gentler retries, and respect Low Data Mode."
       }
     },
     "sessions": {

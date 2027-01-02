@@ -24,6 +24,20 @@ internal data class RetryPolicy(
 
 internal enum class NetworkAccess { NONE, METERED, UNMETERED }
 
+/** Battery and transfer efficiency constraints enforced natively while the app is closed. */
+internal data class PowerPolicy(
+  val requireCharging: Boolean = false,
+  val requireBatteryNotLow: Boolean = false,
+  val pauseOnPowerSave: Boolean = false,
+  val powerSavingMode: Boolean = false
+)
+
+internal data class PowerAccess(
+  val isCharging: Boolean = true,
+  val isBatteryLow: Boolean = false,
+  val isPowerSaveMode: Boolean = false
+)
+
 internal enum class QueueState { QUEUED, RUNNING, WAITING_SERVER, WAITING_SPACE }
 
 /**
@@ -40,6 +54,7 @@ internal data class QueuedDownload(
   val allowMetered: Boolean = true,
   /** Null when the first failure is final. */
   val retry: RetryPolicy? = null,
+  val powerPolicy: PowerPolicy = PowerPolicy(),
   val state: QueueState = QueueState.QUEUED,
   val keptBytes: Long = 0,
   /** The furthest a transfer has been. */

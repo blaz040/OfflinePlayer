@@ -5,9 +5,14 @@ enum DownloadRequestTests {
     static let address = "https://jellyfin.example/Items/1/Download?ApiKey=abc123&static=true"
 
     static func request(
-        _ url: String = address, headers: [String: String]? = nil, allowMetered: Bool = true
+        _ url: String = address,
+        headers: [String: String]? = nil,
+        allowMetered: Bool = true,
+        powerSavingMode: Bool = false
     ) -> URLRequest {
-        DownloadRequest.make(url: url, headers: headers, allowMetered: allowMetered)!
+        DownloadRequest.make(
+            url: url, headers: headers, allowMetered: allowMetered, powerSavingMode: powerSavingMode
+        )!
     }
 
     static func authorization(_ url: String, headers: [String: String]? = nil) -> String? {
@@ -36,6 +41,8 @@ enum DownloadRequestTests {
         precondition(request().allowsCellularAccess && request().allowsExpensiveNetworkAccess)
         let wifiOnly = request(allowMetered: false)
         precondition(!wifiOnly.allowsCellularAccess && !wifiOnly.allowsExpensiveNetworkAccess)
+        precondition(request().allowsConstrainedNetworkAccess)
+        precondition(!request(powerSavingMode: true).allowsConstrainedNetworkAccess)
 
         precondition(request().url?.absoluteString == address)
         precondition(DownloadRequest.make(url: "", headers: nil, allowMetered: true) == nil)
@@ -57,6 +64,7 @@ enum DownloadRequestTests {
             request(headers: ["X-Proxy": "t"]), request(),
             request(headers: ["X-Proxy": "s", "X-Other": "o"]),
             request(headers: ["X-Proxy": "s"], allowMetered: false),
+            request(headers: ["X-Proxy": "s"], powerSavingMode: true),
         ] {
             precondition(!DownloadRequest.isSame(proxy, as: other))
             precondition(!DownloadRequest.isSame(other, as: proxy))

@@ -11,8 +11,12 @@ public class BackgroundDownloaderAppDelegate: ExpoAppDelegateSubscriber {
     backgroundDownloaderLog.notice(
       "handleEventsForBackgroundURLSession received for \(identifier, privacy: .public)"
     )
-    if identifier == "com.fredrikburmester.streamyfin.backgrounddownloader" {
-      BackgroundDownloaderModule.setBackgroundCompletionHandler(completionHandler)
+    if identifier == BackgroundDownloaderModule.primarySessionIdentifier
+      || identifier == BackgroundDownloaderModule.powerSaveSessionIdentifier
+    {
+      BackgroundDownloaderModule.setBackgroundCompletionHandler(
+        completionHandler, for: identifier
+      )
     }
   }
 }

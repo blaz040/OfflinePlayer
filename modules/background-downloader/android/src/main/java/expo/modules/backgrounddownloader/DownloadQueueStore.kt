@@ -134,6 +134,7 @@ internal class DownloadQueueStore(private val file: File, private val box: Secre
     .put("transcoded", download.transcoded)
     .put("allowMetered", download.allowMetered)
     .putOpt("retry", download.retry?.let(::write))
+    .put("powerPolicy", write(download.powerPolicy))
     .put("state", download.state.name)
     .put("keptBytes", download.keptBytes)
     .put("reachedBytes", download.reachedBytes)
@@ -157,6 +158,7 @@ internal class DownloadQueueStore(private val file: File, private val box: Secre
     transcoded = json.getBoolean("transcoded"),
     allowMetered = json.getBoolean("allowMetered"),
     retry = json.optJSONObject("retry")?.let(::readPolicy),
+    powerPolicy = json.optJSONObject("powerPolicy")?.let(::readPowerPolicy) ?: PowerPolicy(),
     state = QueueState.valueOf(json.getString("state")),
     keptBytes = json.getLong("keptBytes"),
     reachedBytes = json.getLong("reachedBytes"),
@@ -184,6 +186,19 @@ internal class DownloadQueueStore(private val file: File, private val box: Secre
       networkLossGraceMs = json.getLong("networkLossGraceMs")
     )
   }
+
+  private fun write(policy: PowerPolicy) = JSONObject()
+    .put("requireCharging", policy.requireCharging)
+    .put("requireBatteryNotLow", policy.requireBatteryNotLow)
+    .put("pauseOnPowerSave", policy.pauseOnPowerSave)
+    .put("powerSavingMode", policy.powerSavingMode)
+
+  private fun readPowerPolicy(json: JSONObject) = PowerPolicy(
+    requireCharging = json.optBoolean("requireCharging", false),
+    requireBatteryNotLow = json.optBoolean("requireBatteryNotLow", false),
+    pauseOnPowerSave = json.optBoolean("pauseOnPowerSave", false),
+    powerSavingMode = json.optBoolean("powerSavingMode", false)
+  )
 
   private fun write(failed: FailedTransfer) = JSONObject()
     .put("destinationPath", failed.destinationPath)

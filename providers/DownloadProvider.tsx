@@ -10,7 +10,9 @@ import {
 } from "react";
 import { Platform } from "react-native";
 import { useHaptic } from "@/hooks/useHaptic";
+import BackgroundDownloader from "@/modules/background-downloader";
 import { useSettings } from "@/utils/atoms/settings";
+import { readDownloadPowerPolicy } from "@/utils/downloads/powerPolicy";
 import {
   getAllDownloadedItems,
   getDownloadedItemById,
@@ -45,6 +47,31 @@ function useDownloadProvider() {
   useEffect(() => {
     setDownloadLiveActivityEnabled(liveActivityEnabled);
   }, [liveActivityEnabled]);
+
+  const downloadWifiOnly = settings?.downloadWifiOnly ?? true;
+  const downloadOnlyWhileCharging =
+    settings?.downloadOnlyWhileCharging ?? false;
+  const downloadPauseOnLowBattery = settings?.downloadPauseOnLowBattery ?? true;
+  const downloadPauseInPowerSaveMode =
+    settings?.downloadPauseInPowerSaveMode ?? true;
+  const downloadPowerSavingMode = settings?.downloadPowerSavingMode ?? true;
+  useEffect(() => {
+    BackgroundDownloader.setPowerPolicy(
+      readDownloadPowerPolicy({
+        downloadWifiOnly,
+        downloadOnlyWhileCharging,
+        downloadPauseOnLowBattery,
+        downloadPauseInPowerSaveMode,
+        downloadPowerSavingMode,
+      }),
+    );
+  }, [
+    downloadWifiOnly,
+    downloadOnlyWhileCharging,
+    downloadPauseOnLowBattery,
+    downloadPauseInPowerSaveMode,
+    downloadPowerSavingMode,
+  ]);
 
   const downloadedItems = useDownloadedItems(refreshKey);
 

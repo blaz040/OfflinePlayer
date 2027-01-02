@@ -483,6 +483,16 @@ export type Settings = {
   streamyStatsPromotedWatchlists?: boolean;
   /** iOS only: show a Lock Screen / Dynamic Island Live Activity while a download runs. */
   showDownloadLiveActivity: boolean;
+  /** Download only over unmetered (Wi-Fi) networks. */
+  downloadWifiOnly: boolean;
+  /** Hold queued downloads until the device is plugged into power. */
+  downloadOnlyWhileCharging: boolean;
+  /** Pause and defer downloads while battery is low. */
+  downloadPauseOnLowBattery: boolean;
+  /** Pause and defer downloads while OS Battery Saver / Low Power Mode is active. */
+  downloadPauseInPowerSaveMode: boolean;
+  /** Batched I/O, throttled progress wakeups, gentler retry backoff, and Low Data Mode respect. */
+  downloadPowerSavingMode: boolean;
   defaultBitrate?: Bitrate;
   /** Max asks for the original file, never a transcode; not for live TV, casts or downloads. */
   neverTranscodeAtMax: boolean;
@@ -715,6 +725,11 @@ export const defaultValues: Settings = {
   streamyStatsSeriesRecommendations: false,
   streamyStatsPromotedWatchlists: false,
   showDownloadLiveActivity: true,
+  downloadWifiOnly: true,
+  downloadOnlyWhileCharging: false,
+  downloadPauseOnLowBattery: true,
+  downloadPauseInPowerSaveMode: true,
+  downloadPowerSavingMode: true,
   defaultBitrate: AUTO_BITRATE,
   neverTranscodeAtMax: false,
   remotePlaybackQuality: NO_REMOTE_QUALITY,
