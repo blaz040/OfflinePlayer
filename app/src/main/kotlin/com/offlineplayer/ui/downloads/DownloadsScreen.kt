@@ -284,9 +284,10 @@ private fun DownloadTaskCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(task.title, style = MaterialTheme.typography.titleSmall)
+                    val displayTitle = task.displayTitle
+                    Text(displayTitle, style = MaterialTheme.typography.titleSmall)
                     val subtitle = task.subtitle
-                    if (!subtitle.isNullOrBlank() && !task.title.contains(subtitle, ignoreCase = true)) {
+                    if (!subtitle.isNullOrBlank() && !displayTitle.contains(subtitle, ignoreCase = true)) {
                         Text(
                             subtitle,
                             style = MaterialTheme.typography.bodySmall,

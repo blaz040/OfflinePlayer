@@ -27,7 +27,7 @@ object DesktopAppInfo {
                     ?.trim()
                     ?.takeIf { it.isNotEmpty() }
             }
-        }.getOrNull() ?: "0.3.3"
+        }.getOrNull() ?: "0.3.4"
     }
 }
 

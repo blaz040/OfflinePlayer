@@ -216,4 +216,57 @@ class DesktopSyncEngineTest {
             engine.close()
         }
     }
+
+    @Test
+    fun upgradesLegacyQueuedTaskTitleOnLoadAndSyncCompletion() = runTest {
+        val cfgDir = tempFolder.newFolder("cfg5")
+        val dlDir = tempFolder.newFolder("dl5")
+        val store = DesktopStateStore(cfgDir)
+        val srv = ServerConfig("s1", "Srv", ProtocolType.JELLYFIN, "127.0.0.1", credentialRef = "c1")
+        val bytes = "WANO16_BYTES".toByteArray()
+        val provider = FakeProvider(srv, mapOf("ep-wano-16" to bytes))
+
+        val legacyTask = DownloadTask(
+            id = "t-old",
+            serverId = "s1",
+            mediaKey = "jf:ep-wano-16",
+            title = "OnePace · S01E00",
+            subtitle = "Wano_16",
+            mediaType = MediaType.EPISODE,
+            seriesTitle = "OnePace",
+            seasonNumber = 1,
+            episodeNumber = 0,
+            remotePath = "ep-wano-16",
+            totalBytes = bytes.size.toLong(),
+            partPath = File(dlDir, "t-old.part").absolutePath,
+            finalPath = File(dlDir, "Wano_16_1a2b3c4d.mkv").absolutePath,
+        )
+        store.saveCredentials("c1", com.offlineplayer.core.model.ServerCredentials(apiToken = "tok"))
+        store.saveState(
+            DesktopPersistedState(
+                servers = listOf(srv),
+                tasks = listOf(legacyTask),
+                downloadDir = dlDir.absolutePath,
+            )
+        )
+
+        val engine = DesktopSyncEngine(
+            store = store,
+            providerFactory = { _, _ -> provider },
+            freeSpaceProvider = { 10_000L * 1024L * 1024L },
+            acPowerCheck = { true },
+            notifier = { _, _ -> },
+        )
+        try {
+            assertEquals("OnePace · Wano_16", engine.tasks.value.single().title)
+            assertEquals("OnePace · Wano_16", store.loadState().tasks.single().title)
+
+            engine.runSyncPass()
+
+            assertEquals("OnePace · Wano_16", engine.localMedia.value.single().title)
+            assertTrue(engine.tasks.value.isEmpty())
+        } finally {
+            engine.close()
+        }
+    }
 }

@@ -11,7 +11,7 @@ kotlin {
     jvmToolchain(17)
 }
 
-val desktopVersion = "0.3.3"
+val desktopVersion = "0.3.4"
 val desktopTargetOs = providers.gradleProperty("desktopTargetOs").orElse("current").get()
 
 val generateDesktopVersionProperties by tasks.registering {

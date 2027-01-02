@@ -66,6 +66,24 @@ object SafStorageHelper {
         }
     }
 
+    fun resolveDisplayName(context: Context, pathOrUri: String): String? {
+        if (pathOrUri.startsWith("content://")) {
+            val fromDoc = runCatching {
+                DocumentFile.fromSingleUri(context, Uri.parse(pathOrUri))?.name
+            }.getOrNull()?.takeIf { it.isNotBlank() }
+            if (fromDoc != null) return fromDoc
+            val decoded = runCatching {
+                URLDecoder.decode(pathOrUri, StandardCharsets.UTF_8.name())
+            }.getOrDefault(pathOrUri)
+            return decoded
+                .substringAfterLast('/')
+                .substringAfterLast(':')
+                .trim()
+                .takeIf { it.contains('.') }
+        }
+        return File(pathOrUri).name.takeIf { it.isNotBlank() }
+    }
+
     fun friendlyFolderName(treeUriString: String?): String {
         if (treeUriString.isNullOrBlank()) return "App Private Folder (Default)"
         val rawTree = treeUriString.substringAfter("/tree/", missingDelimiterValue = treeUriString)

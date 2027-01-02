@@ -46,6 +46,51 @@ data class DownloadTask(
             totalBytes > 0L -> (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
             else -> 0f
         }
+
+    val displayTitle: String
+        get() {
+            if (mediaType != MediaType.EPISODE) return title
+            val trimmedTitle = title.trim()
+            val match = legacyEpisodeTitleRegex.matchEntire(trimmedTitle) ?: return title
+            val prefix = match.groupValues[1].trim()
+            val epNum = match.groupValues[3].toIntOrNull() ?: 0
+            val candidate = subtitle?.trim()?.takeIf { it.isNotEmpty() }
+                ?: fileNameHint
+                    ?.replace('\\', '/')
+                    ?.substringAfterLast('/')
+                    ?.substringBeforeLast('.')
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                ?: return title
+            if (trimmedTitle.contains(candidate, ignoreCase = true) || !hasExtraEpisodeTokens(candidate, prefix, trimmedTitle)) {
+                return title
+            }
+            return if (epNum == 0) {
+                if (prefix.isNotEmpty() && !candidate.contains(prefix, ignoreCase = true)) {
+                    "$prefix · $candidate"
+                } else {
+                    candidate
+                }
+            } else {
+                "$trimmedTitle · $candidate"
+            }
+        }
+
+    private companion object {
+        val legacyEpisodeTitleRegex = Regex("""^(.*?)\s*·\s*S(\d+)E(\d+)$""")
+        val tokenRegex = Regex("""[a-z0-9]+""")
+        val seasonEpTokenRegex = Regex("""^s\d+e\d+$""")
+
+        fun hasExtraEpisodeTokens(candidate: String, prefix: String, existingTitle: String): Boolean {
+            val knownTokens = tokenRegex.findAll("$prefix $existingTitle".lowercase())
+                .map { it.value }
+                .toSet()
+            return tokenRegex.findAll(candidate.lowercase())
+                .map { it.value }
+                .filterNot { seasonEpTokenRegex.matches(it) }
+                .any { it !in knownTokens }
+        }
+    }
 }
 
 @Serializable

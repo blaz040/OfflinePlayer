@@ -88,6 +88,7 @@ import com.offlineplayer.core.model.ProtocolType
 import com.offlineplayer.core.model.ServerConfig
 import com.offlineplayer.core.model.ServerCredentials
 import com.offlineplayer.core.model.SyncPolicy
+import com.offlineplayer.core.model.naturalCompare
 import com.offlineplayer.desktop.DesktopPlatform
 import com.offlineplayer.desktop.DesktopPlayerLauncher
 import com.offlineplayer.desktop.DesktopReleaseUpdateInfo
@@ -377,7 +378,12 @@ private fun LibraryPane(
                 seriesMap.forEach { (name, eps) ->
                     item(key = "s:$name") {
                         val isExpanded = expandedSeries[name] == true || q.isNotEmpty()
-                        val sorted = eps.sortedWith(compareBy({ it.seasonNumber ?: 0 }, { it.episodeNumber ?: 0 }))
+                        val sorted = eps.sortedWith(
+                            compareBy<LocalMediaItem>(
+                                { it.seasonNumber ?: 0 },
+                                { it.episodeNumber?.takeIf { n -> n > 0 } ?: Int.MAX_VALUE },
+                            ).thenComparator { a, b -> naturalCompare(a.displayTitle, b.displayTitle) }
+                        )
                         Card(
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                             modifier = Modifier.fillMaxWidth(),
@@ -814,9 +820,10 @@ private fun SyncPane(
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(task.title, style = MaterialTheme.typography.titleSmall)
+                                val displayTitle = task.displayTitle
+                                Text(displayTitle, style = MaterialTheme.typography.titleSmall)
                                 val subtitle = task.subtitle
-                                if (!subtitle.isNullOrBlank() && !task.title.contains(subtitle, ignoreCase = true)) {
+                                if (!subtitle.isNullOrBlank() && !displayTitle.contains(subtitle, ignoreCase = true)) {
                                     Text(
                                         subtitle,
                                         style = MaterialTheme.typography.bodySmall,

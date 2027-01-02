@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.offlineplayer.core.model.LocalMediaItem
 import com.offlineplayer.core.model.MediaType
+import com.offlineplayer.core.model.naturalCompare
 import com.offlineplayer.ui.common.formatBytes
 import com.offlineplayer.ui.common.formatDuration
 import com.offlineplayer.ui.common.openInExternalPlayer
@@ -173,7 +174,10 @@ fun LibraryScreen(
                     item(key = "series:$seriesName") {
                         val isExpanded = expandedSeries[seriesName] == true || trimmed.isNotEmpty()
                         val sortedEps = episodes.sortedWith(
-                            compareBy({ it.seasonNumber ?: 0 }, { it.episodeNumber ?: 0 })
+                            compareBy<LocalMediaItem>(
+                                { it.seasonNumber ?: 0 },
+                                { it.episodeNumber?.takeIf { n -> n > 0 } ?: Int.MAX_VALUE },
+                            ).thenComparator { a, b -> naturalCompare(a.displayTitle, b.displayTitle) }
                         )
                         val totalSeriesBytes = sortedEps.sumOf { it.sizeBytes }
                         Card(

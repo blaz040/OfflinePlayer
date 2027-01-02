@@ -29,6 +29,12 @@ interface DownloadDao {
     @Query("SELECT * FROM download_tasks ORDER BY createdAtEpochMs ASC")
     fun observeAll(): Flow<List<DownloadTaskEntity>>
 
+    @Query("SELECT * FROM download_tasks")
+    suspend fun getAll(): List<DownloadTaskEntity>
+
+    @Query("UPDATE download_tasks SET title = :title WHERE id = :id")
+    suspend fun updateTitle(id: String, title: String)
+
     @Query("SELECT * FROM download_tasks WHERE status IN ('QUEUED', 'DOWNLOADING') ORDER BY createdAtEpochMs ASC")
     suspend fun getRunnable(): List<DownloadTaskEntity>
 
@@ -85,6 +91,9 @@ interface LocalMediaDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: LocalMediaEntity)
+
+    @Query("UPDATE local_media SET title = :title WHERE mediaKey = :mediaKey")
+    suspend fun updateTitle(mediaKey: String, title: String)
 
     @Query("DELETE FROM local_media WHERE mediaKey = :mediaKey")
     suspend fun deleteByMediaKey(mediaKey: String)

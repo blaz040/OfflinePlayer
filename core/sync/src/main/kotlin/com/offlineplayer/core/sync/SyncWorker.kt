@@ -74,8 +74,9 @@ class SyncWorker @AssistedInject constructor(
             }
 
             val task = fresh.toModel()
+            val resolvedTitle = task.displayTitle
             downloadDao.updateStatus(task.id, DownloadStatus.DOWNLOADING.name)
-            setForeground(createForegroundInfo("Downloading ${task.title} (${index + 1}/${queue.size})", 0, 100))
+            setForeground(createForegroundInfo("Downloading $resolvedTitle (${index + 1}/${queue.size})", 0, 100))
 
             val server = serverEntity.toModel()
             val credentials = credentialStore.get(server.credentialRef)
@@ -98,7 +99,7 @@ class SyncWorker @AssistedInject constructor(
                         downloadDao.updateProgress(task.id, downloaded, total)
                         if (total > 0L) {
                             val pct = ((downloaded * 100L) / total).toInt().coerceIn(0, 100)
-                            setForeground(createForegroundInfo("Downloading ${task.title}", pct, 100))
+                            setForeground(createForegroundInfo("Downloading $resolvedTitle", pct, 100))
                         }
                     },
                 )
@@ -107,7 +108,7 @@ class SyncWorker @AssistedInject constructor(
                         mediaKey = task.mediaKey,
                         serverId = task.serverId,
                         mediaType = task.mediaType.name,
-                        title = task.title,
+                        title = resolvedTitle,
                         seriesTitle = task.seriesTitle,
                         seasonNumber = task.seasonNumber,
                         episodeNumber = task.episodeNumber,
@@ -120,7 +121,7 @@ class SyncWorker @AssistedInject constructor(
                     )
                 )
                 downloadDao.deleteById(task.id)
-                postCompletedNotification(task.title, task.mediaKey)
+                postCompletedNotification(resolvedTitle, task.mediaKey)
             } catch (ex: IOException) {
                 val status = if (task.retryCount >= MAX_RETRIES) DownloadStatus.FAILED else DownloadStatus.QUEUED
                 downloadDao.recordFailure(task.id, status.name, ex.message ?: "Network or storage error")

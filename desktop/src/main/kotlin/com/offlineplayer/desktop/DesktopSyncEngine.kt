@@ -46,11 +46,23 @@ class DesktopSyncEngine(
     private var schedulerJob: Job? = null
 
     private val initial = store.loadState()
+    private val normalizedTasks = initial.tasks
+        .filterNot { it.status == DownloadStatus.COMPLETED }
+        .map { task ->
+            val resolved = task.displayTitle
+            if (resolved != task.title) task.copy(title = resolved) else task
+        }
+    private val normalizedLocalMedia = initial.localMedia.map { item ->
+        val resolved = item.displayTitle
+        if (resolved != item.title) item.copy(title = resolved) else item
+    }
+    private val legacyStateChanged =
+        normalizedTasks != initial.tasks.filterNot { it.status == DownloadStatus.COMPLETED } ||
+            normalizedLocalMedia != initial.localMedia
+
     val servers: StateFlow<List<ServerConfig>> = MutableStateFlow(initial.servers)
-    val tasks: StateFlow<List<DownloadTask>> = MutableStateFlow(
-        initial.tasks.filterNot { it.status == DownloadStatus.COMPLETED }
-    )
-    val localMedia: StateFlow<List<LocalMediaItem>> = MutableStateFlow(initial.localMedia)
+    val tasks: StateFlow<List<DownloadTask>> = MutableStateFlow(normalizedTasks)
+    val localMedia: StateFlow<List<LocalMediaItem>> = MutableStateFlow(normalizedLocalMedia)
     val policy: StateFlow<SyncPolicy> = MutableStateFlow(initial.policy)
     val downloadDir: StateFlow<File> = MutableStateFlow(
         initial.downloadDir?.takeIf { it.isNotBlank() }?.let { File(it) } ?: DesktopPlatform.defaultDownloadDir()
@@ -61,7 +73,60 @@ class DesktopSyncEngine(
     private val syncedPlayedKeys = mutableSetOf<String>()
 
     init {
+        if (legacyStateChanged) {
+            persist()
+        }
+        repairLegacyEpisodeTitlesAsync()
         restartScheduler()
+    }
+
+    private fun repairLegacyEpisodeTitlesAsync() {
+        val legacyCandidates = localMedia.value.filter {
+            it.mediaType == MediaType.EPISODE &&
+                LocalMediaItem.isLegacyEpisodeTitle(it.title) &&
+                !it.remoteItemId.isNullOrBlank()
+        }
+        if (legacyCandidates.isEmpty()) return
+
+        scope.launch {
+            val providers = mutableMapOf<String, MediaSourceProvider?>()
+            try {
+                var changed = false
+                val updated = localMedia.value.map { item ->
+                    val remoteId = item.remoteItemId
+                    if (item.mediaType != MediaType.EPISODE ||
+                        !LocalMediaItem.isLegacyEpisodeTitle(item.title) ||
+                        remoteId.isNullOrBlank()
+                    ) {
+                        item
+                    } else {
+                        val provider = providers.getOrPut(item.serverId) {
+                            servers.value.firstOrNull { it.id == item.serverId }?.let { srv ->
+                                runCatching { providerFactory(srv, store.getCredentials(srv.credentialRef)) }.getOrNull()
+                            }
+                        }
+                        val remoteName = provider?.let { p ->
+                            runCatching { p.stat(remoteId)?.name }.getOrNull()
+                        }
+                        val repaired = item.withResolvedEpisodeName(remoteName)
+                        if (repaired != item.title) {
+                            changed = true
+                            item.copy(title = repaired)
+                        } else {
+                            item
+                        }
+                    }
+                }
+                if (changed) {
+                    (localMedia as MutableStateFlow).value = updated
+                    persist()
+                }
+            } finally {
+                providers.values.filterNotNull().forEach { provider ->
+                    runCatching { provider.close() }
+                }
+            }
+        }
     }
 
     private fun persist() {
@@ -320,11 +385,12 @@ class DesktopSyncEngine(
                 val provider = providerFactory(server, store.getCredentials(server.credentialRef))
                 try {
                     val outcome = downloadTask(provider, current, policy.value.minFreeSpaceMb)
+                    val resolvedTitle = current.displayTitle
                     val item = LocalMediaItem(
                         mediaKey = current.mediaKey,
                         serverId = current.serverId,
                         mediaType = current.mediaType,
-                        title = current.title,
+                        title = resolvedTitle,
                         seriesTitle = current.seriesTitle,
                         seasonNumber = current.seasonNumber,
                         episodeNumber = current.episodeNumber,
@@ -339,7 +405,7 @@ class DesktopSyncEngine(
                         listOf(item) + localMedia.value.filterNot { it.mediaKey == item.mediaKey }
                     (tasks as MutableStateFlow).value = tasks.value.filterNot { it.id == current.id }
                     persist()
-                    notifier("Downloaded: ${current.title}", "Ready to watch offline")
+                    notifier("Downloaded: $resolvedTitle", "Ready to watch offline")
                 } catch (ce: CancellationException) {
                     throw ce
                 } catch (ex: Throwable) {

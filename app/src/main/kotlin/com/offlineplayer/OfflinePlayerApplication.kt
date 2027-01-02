@@ -6,11 +6,19 @@ import android.app.NotificationManager
 import android.os.Build
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
+import com.offlineplayer.core.database.CredentialStore
 import com.offlineplayer.core.database.DownloadDao
+import com.offlineplayer.core.database.LocalMediaDao
+import com.offlineplayer.core.database.ServerDao
 import com.offlineplayer.core.database.SyncPolicyDao
 import com.offlineplayer.core.database.SyncPolicyEntity
+import com.offlineplayer.core.model.LocalMediaItem
+import com.offlineplayer.core.model.MediaType
 import com.offlineplayer.core.model.SyncPolicy
 import com.offlineplayer.core.protocols.CryptoProviderSetup
+import com.offlineplayer.core.protocols.MediaSourceFactory
+import com.offlineplayer.core.protocols.MediaSourceProvider
+import com.offlineplayer.core.sync.SafStorageHelper
 import com.offlineplayer.core.sync.SyncScheduler
 import com.offlineplayer.update.AppUpdater
 import dagger.hilt.android.HiltAndroidApp
@@ -28,6 +36,15 @@ class OfflinePlayerApplication : Application(), Configuration.Provider {
 
     @Inject
     lateinit var downloadDao: DownloadDao
+
+    @Inject
+    lateinit var localMediaDao: LocalMediaDao
+
+    @Inject
+    lateinit var serverDao: ServerDao
+
+    @Inject
+    lateinit var credentialStore: CredentialStore
 
     @Inject
     lateinit var syncPolicyDao: SyncPolicyDao
@@ -55,6 +72,7 @@ class OfflinePlayerApplication : Application(), Configuration.Provider {
     private fun seedDefaultSyncPolicy() {
         appScope.launch {
             downloadDao.deleteCompleted()
+            repairLegacyEpisodeTitles()
             val existing = syncPolicyDao.get()
             val policy = if (existing == null) {
                 SyncPolicy().also { syncPolicyDao.upsert(SyncPolicyEntity.fromModel(it)) }
@@ -64,6 +82,58 @@ class OfflinePlayerApplication : Application(), Configuration.Provider {
             syncScheduler.applyPolicy(policy)
             if (policy.autoCheckUpdates) {
                 appUpdater.checkIfDue(autoDownload = policy.autoDownloadUpdates)
+            }
+        }
+    }
+
+    private suspend fun repairLegacyEpisodeTitles() {
+        runCatching {
+            for (entity in downloadDao.getAll()) {
+                val task = entity.toModel()
+                val repaired = task.displayTitle
+                if (repaired != task.title) {
+                    downloadDao.updateTitle(task.id, repaired)
+                }
+            }
+        }
+
+        val providers = mutableMapOf<String, MediaSourceProvider?>()
+        try {
+            val allLocal = runCatching { localMediaDao.getAll() }.getOrDefault(emptyList())
+            for (entity in allLocal) {
+                val model = entity.toModel(null)
+                if (model.mediaType != MediaType.EPISODE || !LocalMediaItem.isLegacyEpisodeTitle(model.title)) {
+                    continue
+                }
+                val fileName = runCatching {
+                    SafStorageHelper.resolveDisplayName(this@OfflinePlayerApplication, model.localFilePath)
+                }.getOrNull()
+                var repaired = model.withResolvedFileName(fileName)
+
+                val remoteId = model.remoteItemId
+                if (LocalMediaItem.isLegacyEpisodeTitle(repaired) && !remoteId.isNullOrBlank()) {
+                    val provider = providers.getOrPut(model.serverId) {
+                        runCatching {
+                            val server = serverDao.getById(model.serverId)?.toModel() ?: return@runCatching null
+                            val creds = credentialStore.get(server.credentialRef)
+                            MediaSourceFactory.create(server, creds)
+                        }.getOrNull()
+                    }
+                    val remoteName = provider?.let { p ->
+                        runCatching { p.stat(remoteId)?.name }.getOrNull()
+                    }
+                    if (!remoteName.isNullOrBlank()) {
+                        repaired = model.withResolvedEpisodeName(remoteName)
+                    }
+                }
+
+                if (repaired != model.title) {
+                    runCatching { localMediaDao.updateTitle(model.mediaKey, repaired) }
+                }
+            }
+        } finally {
+            providers.values.filterNotNull().forEach { provider ->
+                runCatching { provider.close() }
             }
         }
     }

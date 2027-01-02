@@ -10,6 +10,7 @@ import com.offlineplayer.core.model.RemoteEntry
 import com.offlineplayer.core.model.ServerConfig
 import com.offlineplayer.core.model.ServerCredentials
 import com.offlineplayer.core.model.SubtitleSidecar
+import com.offlineplayer.core.model.naturalCompare
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
@@ -49,7 +50,7 @@ class JellyfinSourceProvider(
             .replace(Regex("""[^A-Za-z0-9._ -]"""), "")
             .trim()
             .ifEmpty { "Device" }
-        val base = "MediaBrowser Client=\"OfflinePlayer\", Device=\"$osName\", DeviceId=\"offlineplayer-$osName\", Version=\"0.3.3\""
+        val base = "MediaBrowser Client=\"OfflinePlayer\", Device=\"$osName\", DeviceId=\"offlineplayer-$osName\", Version=\"0.3.4\""
         return if (!token.isNullOrBlank()) "$base, Token=\"$token\"" else base
     }
 

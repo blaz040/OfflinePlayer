@@ -18,7 +18,7 @@ Lightweight, **battery-first** Android app for selectively syncing movies, indiv
 - **Phase 4 (Next):** Jellyfin watched-state sync-back and smart rules ("keep next N unwatched").
 - **Phase 5:** Battery profiling (Battery Historian / Perfetto), Doze verification, and signed release APK.
 
-## Download & Install (v0.3.3)
+## Download & Install (v0.3.4)
 
 **Public repository & GitHub Releases (recommended for any computer or phone):**  
 https://github.com/blaz040/OfflinePlayer/releases
@@ -27,13 +27,13 @@ https://github.com/blaz040/OfflinePlayer/releases
 Signed, R8-minified release APK (**12 MB**, Android 8.0+ / API 26+, includes `libffmpegJNI.so` for all 4 ABIs):
 
 - **Latest Release / Auto-Update:** https://github.com/blaz040/OfflinePlayer/releases/latest
-- **Nextcloud (phone sync):** `Apps/OfflinePlayer-v0.3.3.apk`
-- **Local repo release folder:** `releases/OfflinePlayer-v0.3.3.apk` (gitignored)
+- **Nextcloud (phone sync):** `Apps/OfflinePlayer-v0.3.4.apk`
+- **Local repo release folder:** `releases/OfflinePlayer-v0.3.4.apk` (gitignored)
 - **GitHub Actions CI:** `.github/workflows/build-apk.yml` automatically signs every build with the repo's release keystore secrets, uploads it as an Actions Artifact, and publishes `OfflinePlayer-v<version>.apk` + `update-manifest.json` to `ci-latest` (on `master` push) and `v*` releases (on tags).
 - **In-app updates:** Shows the installed version in **Library** and **Sync -> App Version & Updates**, checks GitHub automatically (max once every 12h), and downloads/installs updates in place with optional auto-download.
 
 ```bash
-adb install -r releases/OfflinePlayer-v0.3.3.apk
+adb install -r releases/OfflinePlayer-v0.3.4.apk
 ```
 
 ### Desktop — Linux (x64, with In-App Updater)
@@ -51,8 +51,8 @@ curl -fsSL https://raw.githubusercontent.com/blaz040/OfflinePlayer/master/script
 
 Manual download options:
 - **GitHub Releases (`.tar.gz` / `.deb`):** https://github.com/blaz040/OfflinePlayer/releases/latest
-- **Nextcloud:** `Apps/OfflinePlayer-v0.3.3-linux-x64.tar.gz`
-- **In-app updates:** Shows `v0.3.3` in the navigation rail and **Sync -> App Version & Updates**, checks GitHub Releases automatically (max once every 12h), extracts the `.tar.gz` update, atomically swaps the user install directory, and relaunches (or opens the folder for system `.deb` installs).
+- **Nextcloud:** `Apps/OfflinePlayer-v0.3.4-linux-x64.tar.gz`
+- **In-app updates:** Shows `v0.3.4` in the navigation rail and **Sync -> App Version & Updates**, checks GitHub Releases automatically (max once every 12h), extracts the `.tar.gz` update, atomically swaps the user install directory, and relaunches (or opens the folder for system `.deb` installs).
 - **Playback:** automatically uses `mpv` (with sidecar subtitles) → `vlc` → `xdg-open`, and streams remote FTP/SFTP/WebDAV/Jellyfin items through a `127.0.0.1` HTTP Range proxy (`LocalRangeStreamProxy`)
 
 ### Desktop — Windows (x64, with In-App Updater)

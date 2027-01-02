@@ -7,6 +7,7 @@ import com.offlineplayer.core.model.CatalogSeries
 import com.offlineplayer.core.model.CatalogSnapshot
 import com.offlineplayer.core.model.RemoteEntry
 import com.offlineplayer.core.model.SubtitleSidecar
+import com.offlineplayer.core.model.naturalCompare
 import org.xml.sax.InputSource
 import java.io.StringReader
 import javax.xml.XMLConstants
@@ -233,25 +234,4 @@ object MediaCatalogParser {
 
     private fun parentDirOf(path: String): String =
         normalizeRemotePath(path).substringBeforeLast('/', missingDelimiterValue = "/").ifEmpty { "/" }
-}
-
-private val naturalChunkRegex = Regex("""(\d+|\D+)""")
-
-internal fun naturalCompare(a: String, b: String): Int {
-    val partsA = naturalChunkRegex.findAll(a).map { it.value }.toList()
-    val partsB = naturalChunkRegex.findAll(b).map { it.value }.toList()
-    val minLen = minOf(partsA.size, partsB.size)
-    for (i in 0 until minLen) {
-        val pa = partsA[i]
-        val pb = partsB[i]
-        val numA = pa.toLongOrNull()
-        val numB = pb.toLongOrNull()
-        val cmp = if (numA != null && numB != null) {
-            numA.compareTo(numB)
-        } else {
-            pa.compareTo(pb, ignoreCase = true)
-        }
-        if (cmp != 0) return cmp
-    }
-    return partsA.size.compareTo(partsB.size)
 }

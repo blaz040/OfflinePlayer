@@ -57,22 +57,67 @@ class EpisodeDisplayTitleTest {
     }
 
     @Test
-    fun recoversLegacyDownloadedEpisodeNameFromLocalPath() {
-        val legacy = LocalMediaItem(
-            mediaKey = "jf:old",
+    fun recoversLegacyDownloadedEpisodeNameFromFilePathAndSafUri() {
+        val legacyPath = LocalMediaItem(
+            mediaKey = "jf:old-1",
             serverId = "s1",
             mediaType = MediaType.EPISODE,
-            title = "One Piece · S01E00",
-            seriesTitle = "One Piece",
+            title = "OnePace · S01E00",
+            seriesTitle = "OnePace",
             seasonNumber = 1,
             episodeNumber = 0,
-            localFilePath = "/home/user/Videos/OfflinePlayer/s1/wano_20_1a2b3c4d.mkv",
+            localFilePath = "/home/user/Videos/OfflinePlayer/s1/Wano_15_1a2b3c4d.mkv",
             sizeBytes = 100L,
             downloadedAtEpochMs = 1L,
         )
-        assertEquals("One Piece · S01E00 · wano_20", legacy.displayTitle)
+        assertEquals("OnePace · Wano_15", legacyPath.displayTitle)
 
-        val current = legacy.copy(title = "One Piece · wano_20")
-        assertEquals("One Piece · wano_20", current.displayTitle)
+        val legacySaf = legacyPath.copy(
+            localFilePath = "content://com.android.externalstorage.documents/tree/primary%3ADownload%2FOnePace/document/primary%3ADownload%2FOnePace%2FWano_15_1a2b3c4d.mkv",
+        )
+        assertEquals("OnePace · Wano_15", legacySaf.displayTitle)
+
+        val syntheticFile = legacyPath.copy(
+            localFilePath = "/home/user/Videos/OfflinePlayer/s1/OnePace.S01E00_1a2b3c4d.mkv",
+        )
+        assertEquals("OnePace · S01E00", syntheticFile.displayTitle)
+        assertEquals("OnePace · Wano_15", syntheticFile.withResolvedEpisodeName("Wano_15"))
+
+        val realEpNum = legacyPath.copy(title = "Severance · S01E01", seriesTitle = "Severance", episodeNumber = 1)
+        assertEquals("Severance · S01E01 · Good News", realEpNum.withResolvedEpisodeName("Good News"))
+
+        val opaqueSaf = legacyPath.copy(
+            localFilePath = "content://com.android.providers.media.documents/document/video%3A12345",
+        )
+        assertEquals("OnePace · S01E00", opaqueSaf.displayTitle)
+
+        val current = legacyPath.copy(title = "OnePace · Wano_15")
+        assertEquals("OnePace · Wano_15", current.displayTitle)
+    }
+
+    @Test
+    fun resolvesLegacyQueuedDownloadTaskTitle() {
+        val task = DownloadTask(
+            id = "t-legacy",
+            serverId = "s1",
+            mediaKey = "jf:wano-16",
+            title = "OnePace · S01E00",
+            subtitle = "Wano_16",
+            mediaType = MediaType.EPISODE,
+            seriesTitle = "OnePace",
+            seasonNumber = 1,
+            episodeNumber = 0,
+            remotePath = "ep-16",
+            partPath = "/tmp/t-legacy.part",
+            finalPath = "/tmp/Wano_16.mkv",
+        )
+        assertEquals("OnePace · Wano_16", task.displayTitle)
+    }
+
+    @Test
+    fun naturalCompareOrdersEpisodesNumerically() {
+        val sorted = listOf("OnePace · Wano_20", "OnePace · Wano_2", "OnePace · Wano_10")
+            .sortedWith(::naturalCompare)
+        assertEquals(listOf("OnePace · Wano_2", "OnePace · Wano_10", "OnePace · Wano_20"), sorted)
     }
 }
