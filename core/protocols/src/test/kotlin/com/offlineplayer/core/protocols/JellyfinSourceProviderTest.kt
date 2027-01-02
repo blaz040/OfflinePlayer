@@ -220,4 +220,83 @@ class JellyfinSourceProviderTest {
         assertTrue(reason.contains("400"))
         assertTrue(reason.contains("Missing Authorization Header"))
     }
+
+    @Test
+    fun preservesFullEpisodeNamesAndGroupsBySeasonIdWithNaturalOrder() = runTest {
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                {
+                  "Items": [
+                    {
+                      "Id": "ser-op",
+                      "Name": "One Piece",
+                      "Type": "Series"
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                {
+                  "Items": [
+                    {"Id": "sea-wano", "Name": "Wano", "IndexNumber": 1},
+                    {"Id": "sea-egghead", "Name": "Egghead", "IndexNumber": 1}
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+        server.enqueue(
+            MockResponse().setBody(
+                """
+                {
+                  "Items": [
+                    {
+                      "Id": "ep-10",
+                      "Name": "wano_10",
+                      "SeasonId": "sea-wano",
+                      "Path": "/media/One Piece/Wano/wano_10.mkv",
+                      "MediaSources": [{"Id": "s10", "Size": 1000}]
+                    },
+                    {
+                      "Id": "ep-20",
+                      "Name": "wano_20",
+                      "SeasonId": "sea-wano",
+                      "Path": "/media/One Piece/Wano/wano_20.mkv",
+                      "MediaSources": [{"Id": "s20", "Size": 2000}]
+                    },
+                    {
+                      "Id": "ep-2",
+                      "Name": "wano_2",
+                      "SeasonId": "sea-wano",
+                      "Path": "/media/One Piece/Wano/wano_2.mkv",
+                      "MediaSources": [{"Id": "s2", "Size": 1500}]
+                    },
+                    {
+                      "Id": "ep-e1",
+                      "Name": "egghead_1",
+                      "SeasonId": "sea-egghead",
+                      "Path": "/media/One Piece/Egghead/egghead_1.mkv",
+                      "MediaSources": [{"Id": "se1", "Size": 1200}]
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+
+        val catalog = provider.fetchCatalog()
+        val series = catalog.series.single()
+        assertEquals(2, series.seasons.size)
+        val wano = series.seasons.first { it.title == "Wano" }
+        assertEquals(listOf("wano_2", "wano_10", "wano_20"), wano.episodes.map { it.title })
+        assertEquals(listOf("wano_2.mkv", "wano_10.mkv", "wano_20.mkv"), wano.episodes.map { it.fileNameHint })
+        assertEquals(listOf("wano_2", "wano_10", "wano_20"), wano.episodes.map { it.browseDisplayTitle() })
+        val egghead = series.seasons.first { it.title == "Egghead" }
+        assertEquals(listOf("egghead_1"), egghead.episodes.map { it.title })
+    }
 }

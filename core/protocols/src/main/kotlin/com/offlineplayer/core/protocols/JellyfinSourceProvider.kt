@@ -49,7 +49,7 @@ class JellyfinSourceProvider(
             .replace(Regex("""[^A-Za-z0-9._ -]"""), "")
             .trim()
             .ifEmpty { "Device" }
-        val base = "MediaBrowser Client=\"OfflinePlayer\", Device=\"$osName\", DeviceId=\"offlineplayer-$osName\", Version=\"0.3.2\""
+        val base = "MediaBrowser Client=\"OfflinePlayer\", Device=\"$osName\", DeviceId=\"offlineplayer-$osName\", Version=\"0.3.3\""
         return if (!token.isNullOrBlank()) "$base, Token=\"$token\"" else base
     }
 
@@ -207,18 +207,29 @@ class JellyfinSourceProvider(
                         "${baseUrl()}/Shows/${item.id}/Episodes?UserId=$userId&Fields=Overview,Path,MediaSources",
                         token,
                     )
-                    val episodesBySeason = episodesResp.items.groupBy { it.parentIndexNumber ?: 1 }
                     val seasons = seasonsResp.items
                         .sortedBy { it.indexNumber ?: 0 }
                         .map { seasonDto ->
                             val sNum = seasonDto.indexNumber ?: 1
-                            val eps = episodesBySeason[sNum].orEmpty()
-                                .sortedBy { it.indexNumber ?: 0 }
+                            val eps = episodesResp.items
+                                .filter { ep ->
+                                    if (ep.seasonId != null) ep.seasonId == seasonDto.id
+                                    else (ep.parentIndexNumber ?: 1) == sNum
+                                }
+                                .sortedWith(
+                                    compareBy<JellyfinItemDto> { ep ->
+                                        ep.indexNumber?.takeIf { it > 0 } ?: Int.MAX_VALUE
+                                    }.thenComparator { a, b -> naturalCompare(a.name, b.name) }
+                                )
                                 .map { ep ->
                                     val primarySource = ep.mediaSources.firstOrNull()
                                     val epFileHint = ep.path?.replace('\\', '/')?.substringAfterLast('/')
                                         ?.takeIf { it.isNotBlank() }
-                                        ?: "%s.S%02dE%02d.mkv".format(item.name, sNum, ep.indexNumber ?: 0)
+                                        ?: if (ep.indexNumber != null && ep.indexNumber > 0) {
+                                            "%s.S%02dE%02d.mkv".format(item.name, sNum, ep.indexNumber)
+                                        } else {
+                                            "%s.mkv".format(ep.name)
+                                        }
                                     CatalogEpisode(
                                         mediaKey = "jf:${ep.id}",
                                         seriesTitle = item.name,
@@ -437,6 +448,7 @@ class JellyfinSourceProvider(
         @SerialName("ProductionYear") val productionYear: Int? = null,
         @SerialName("IndexNumber") val indexNumber: Int? = null,
         @SerialName("ParentIndexNumber") val parentIndexNumber: Int? = null,
+        @SerialName("SeasonId") val seasonId: String? = null,
         @SerialName("MediaSources") val mediaSources: List<JellyfinMediaSourceDto> = emptyList(),
     )
 

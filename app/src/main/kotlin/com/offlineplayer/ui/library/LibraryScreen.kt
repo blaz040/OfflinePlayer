@@ -123,7 +123,9 @@ fun LibraryScreen(
         val filtered = items.filter {
             trimmed.isEmpty() ||
                 it.title.lowercase().contains(trimmed) ||
-                it.seriesTitle.orEmpty().lowercase().contains(trimmed)
+                it.displayTitle.lowercase().contains(trimmed) ||
+                it.seriesTitle.orEmpty().lowercase().contains(trimmed) ||
+                it.localFilePath.replace('\\', '/').substringAfterLast('/').lowercase().contains(trimmed)
         }
         val continueWatching = filtered.filter { it.positionMs > 0L && !it.watched }
         val movies = filtered.filter { it.mediaType == MediaType.MOVIE }.sortedBy { it.title.lowercase() }
@@ -234,7 +236,7 @@ private fun LocalMediaCard(
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(item.title, style = MaterialTheme.typography.titleSmall)
+                    Text(item.displayTitle, style = MaterialTheme.typography.titleSmall)
                     val meta = buildString {
                         append(formatBytes(item.sizeBytes))
                         if (item.positionMs > 0L && !item.watched) {

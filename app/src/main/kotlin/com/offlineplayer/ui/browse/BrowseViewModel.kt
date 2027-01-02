@@ -107,8 +107,8 @@ class BrowseViewModel @Inject constructor(
         viewModelScope.launch {
             val policy = syncPolicyDao.get()?.toModel() ?: SyncPolicy()
             downloadQueueManager.enqueueEpisode(serverId, seriesTitle, episode, startImmediately = startNow, wifiOnly = policy.wifiOnly)
-            val code = "S%02dE%02d".format(episode.seasonNumber, episode.episodeNumber)
-            statusMessage.value = if (startNow) "Downloading $seriesTitle $code" else "Queued $seriesTitle $code for sync"
+            val label = episode.fullDisplayTitle(seriesTitle)
+            statusMessage.value = if (startNow) "Downloading $label" else "Queued $label for sync"
         }
     }
 

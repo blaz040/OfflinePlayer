@@ -1,5 +1,6 @@
 package com.offlineplayer.desktop
 
+import com.offlineplayer.core.model.CatalogEpisode
 import com.offlineplayer.core.model.CatalogMovie
 import com.offlineplayer.core.model.ConnectionTestResult
 import com.offlineplayer.core.model.DownloadTask
@@ -168,6 +169,49 @@ class DesktopSyncEngineTest {
             assertEquals(1, engine.localMedia.value.size)
             assertTrue(engine.tasks.value.isEmpty())
             assertTrue(store.loadState().tasks.isEmpty())
+        } finally {
+            engine.close()
+        }
+    }
+
+    @Test
+    fun keepsFullEpisodeNameInQueueAndOfflineLibrary() = runTest {
+        val store = DesktopStateStore(tempFolder.newFolder("cfg4"))
+        val dlDir = tempFolder.newFolder("dl4")
+        val srv = ServerConfig("s1", "Srv", ProtocolType.JELLYFIN, "127.0.0.1", credentialRef = "c1")
+        val bytes = "EPISODE_DATA".toByteArray()
+        val provider = FakeProvider(srv, mapOf("ep-wano-20" to bytes))
+        val engine = DesktopSyncEngine(
+            store = store,
+            providerFactory = { _, _ -> provider },
+            freeSpaceProvider = { 10_000L * 1024L * 1024L },
+            acPowerCheck = { true },
+            notifier = { _, _ -> },
+        )
+        try {
+            engine.setDownloadDir(dlDir)
+            engine.saveServer(srv, com.offlineplayer.core.model.ServerCredentials(apiToken = "tok"))
+            engine.enqueueEpisode(
+                serverId = "s1",
+                seriesTitle = "One Piece",
+                episode = CatalogEpisode(
+                    mediaKey = "jf:ep-wano-20",
+                    seriesTitle = "One Piece",
+                    seasonNumber = 20,
+                    episodeNumber = 0,
+                    title = "wano_20",
+                    remotePath = "ep-wano-20",
+                    fileNameHint = "wano_20.mkv",
+                    sizeBytes = bytes.size.toLong(),
+                ),
+                startNow = false,
+            )
+            assertEquals("One Piece · wano_20", engine.tasks.value.single().title)
+
+            engine.runSyncPass()
+
+            assertEquals("One Piece · wano_20", engine.localMedia.value.single().title)
+            assertTrue(engine.tasks.value.isEmpty())
         } finally {
             engine.close()
         }

@@ -164,7 +164,7 @@ fun PlayerScreen(
     }
 
     val isInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && activity?.isInPictureInPictureMode == true
-    val title = media?.title ?: remoteTarget?.title ?: error ?: "Loading..."
+    val title = media?.displayTitle ?: remoteTarget?.title ?: error ?: "Loading..."
 
     Box(
         modifier = Modifier

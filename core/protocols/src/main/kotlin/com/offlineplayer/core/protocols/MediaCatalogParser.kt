@@ -25,6 +25,7 @@ object MediaCatalogParser {
     private val seasonEpisodeRegex = Regex("""(?i)\bS(\d{1,2})\s*E(\d{1,3})\b""")
     private val altEpisodeRegex = Regex("""(?i)\b(\d{1,2})x(\d{1,3})\b""")
     private val seasonFolderRegex = Regex("""(?i)^season\s*(\d{1,2})$""")
+    private val trailingEpisodeNumRegex = Regex("""(?i)(?:^|[\s._-])(?:ep?\.?\s*)?(\d{1,4})$""")
     private val yearRegex = Regex("""\((\d{4})\)|\b((?:19|20)\d{2})\b""")
 
     fun parse(entries: List<RemoteEntry>): CatalogSnapshot {
@@ -45,6 +46,13 @@ object MediaCatalogParser {
             val sidecars = findMatchingSidecars(stem, subtitlesByDir[dir].orEmpty())
 
             val episodeMatch = seasonEpisodeRegex.find(stem) ?: altEpisodeRegex.find(stem)
+            val segments = file.path.trim('/').split('/')
+            val parent = if (segments.size >= 3) segments[segments.size - 2] else ""
+            val seasonFolderMatch = if (episodeMatch == null && segments.size >= 3) {
+                seasonFolderRegex.matchEntire(parent)
+            } else {
+                null
+            }
             if (episodeMatch != null) {
                 val seasonNum = episodeMatch.groupValues[1].toIntOrNull() ?: 1
                 val episodeNum = episodeMatch.groupValues[2].toIntOrNull() ?: 1
@@ -61,6 +69,28 @@ object MediaCatalogParser {
                     episodeNumber = episodeNum,
                     title = epTitle,
                     remotePath = file.path,
+                    fileNameHint = file.name,
+                    sizeBytes = file.sizeBytes,
+                    lastModifiedEpochMs = file.lastModifiedEpochMs,
+                    etag = file.etag,
+                    sidecars = sidecars,
+                )
+                episodeBuckets
+                    .getOrPut(seriesTitle) { mutableMapOf() }
+                    .getOrPut(seasonNum) { mutableListOf() }
+                    .add(episode)
+            } else if (seasonFolderMatch != null) {
+                val seasonNum = seasonFolderMatch.groupValues[1].toIntOrNull() ?: 1
+                val seriesTitle = cleanTitle(segments[segments.size - 3])
+                val episodeNum = trailingEpisodeNumRegex.find(stem)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                val episode = CatalogEpisode(
+                    mediaKey = "path:${file.path}",
+                    seriesTitle = seriesTitle,
+                    seasonNumber = seasonNum,
+                    episodeNumber = episodeNum,
+                    title = stem,
+                    remotePath = file.path,
+                    fileNameHint = file.name,
                     sizeBytes = file.sizeBytes,
                     lastModifiedEpochMs = file.lastModifiedEpochMs,
                     etag = file.etag,
@@ -78,6 +108,7 @@ object MediaCatalogParser {
                         title = movieTitle,
                         year = year,
                         remotePath = file.path,
+                        fileNameHint = file.name,
                         sizeBytes = file.sizeBytes,
                         lastModifiedEpochMs = file.lastModifiedEpochMs,
                         etag = file.etag,
@@ -96,7 +127,12 @@ object MediaCatalogParser {
                         CatalogSeason(
                             seasonNumber = seasonNum,
                             title = if (seasonNum == 0) "Specials" else "Season $seasonNum",
-                            episodes = eps.sortedBy { it.episodeNumber },
+                            episodes = eps.sortedWith(
+                                compareBy<CatalogEpisode>(
+                                    { if (it.episodeNumber > 0) it.episodeNumber else Int.MAX_VALUE },
+                                    { it.episodeNumber },
+                                ).thenComparator { a, b -> naturalCompare(a.title, b.title) }
+                            ),
                         )
                     }
                 CatalogSeries(
@@ -197,4 +233,25 @@ object MediaCatalogParser {
 
     private fun parentDirOf(path: String): String =
         normalizeRemotePath(path).substringBeforeLast('/', missingDelimiterValue = "/").ifEmpty { "/" }
+}
+
+private val naturalChunkRegex = Regex("""(\d+|\D+)""")
+
+internal fun naturalCompare(a: String, b: String): Int {
+    val partsA = naturalChunkRegex.findAll(a).map { it.value }.toList()
+    val partsB = naturalChunkRegex.findAll(b).map { it.value }.toList()
+    val minLen = minOf(partsA.size, partsB.size)
+    for (i in 0 until minLen) {
+        val pa = partsA[i]
+        val pb = partsB[i]
+        val numA = pa.toLongOrNull()
+        val numB = pb.toLongOrNull()
+        val cmp = if (numA != null && numB != null) {
+            numA.compareTo(numB)
+        } else {
+            pa.compareTo(pb, ignoreCase = true)
+        }
+        if (cmp != 0) return cmp
+    }
+    return partsA.size.compareTo(partsB.size)
 }

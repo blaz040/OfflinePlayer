@@ -285,6 +285,14 @@ private fun DownloadTaskCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(task.title, style = MaterialTheme.typography.titleSmall)
+                    val subtitle = task.subtitle
+                    if (!subtitle.isNullOrBlank() && !task.title.contains(subtitle, ignoreCase = true)) {
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     val detail = buildString {
                         append(task.status.name)
                         if (task.totalBytes > 0L) {

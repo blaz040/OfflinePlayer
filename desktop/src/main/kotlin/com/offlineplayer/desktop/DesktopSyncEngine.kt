@@ -191,8 +191,8 @@ class DesktopSyncEngine(
         val task = buildEpisodeTask(serverId, seriesTitle, episode)
         (tasks as MutableStateFlow).value = tasks.value + task
         persist()
-        val code = "S%02dE%02d".format(episode.seasonNumber, episode.episodeNumber)
-        emitMessage(if (startNow) "Downloading $seriesTitle $code" else "Queued $seriesTitle $code for scheduled sync")
+        val label = episode.fullDisplayTitle(seriesTitle)
+        emitMessage(if (startNow) "Downloading $label" else "Queued $label for scheduled sync")
         if (startNow) triggerSyncNow()
     }
 
@@ -219,13 +219,12 @@ class DesktopSyncEngine(
 
     private fun buildEpisodeTask(serverId: String, seriesTitle: String, ep: CatalogEpisode): DownloadTask {
         val id = UUID.randomUUID().toString()
-        val code = "S%02dE%02d".format(ep.seasonNumber, ep.episodeNumber)
         return DownloadTask(
             id = id,
             serverId = serverId,
             mediaKey = ep.mediaKey,
-            title = "$seriesTitle · $code",
-            subtitle = ep.title,
+            title = ep.fullDisplayTitle(seriesTitle),
+            subtitle = ep.secondaryFileName() ?: ep.title,
             mediaType = MediaType.EPISODE,
             seriesTitle = seriesTitle,
             seasonNumber = ep.seasonNumber,

@@ -101,13 +101,12 @@ class DownloadQueueManager @Inject constructor(
         val taskId = UUID.randomUUID().toString()
         val finalFile = storagePaths.targetFileFor(serverId, ep.mediaKey, ep.remotePath, ep.fileNameHint)
         val partFile = storagePaths.partFileFor(taskId)
-        val code = "S%02dE%02d".format(ep.seasonNumber, ep.episodeNumber)
         return DownloadTask(
             id = taskId,
             serverId = serverId,
             mediaKey = ep.mediaKey,
-            title = "$seriesTitle · $code",
-            subtitle = ep.title,
+            title = ep.fullDisplayTitle(seriesTitle),
+            subtitle = ep.secondaryFileName() ?: ep.title,
             mediaType = MediaType.EPISODE,
             seriesTitle = seriesTitle,
             seasonNumber = ep.seasonNumber,

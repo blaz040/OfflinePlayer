@@ -60,4 +60,22 @@ class MediaCatalogParserTest {
         assertEquals(2017, summary?.year)
         assertEquals("A young blade runner discovers a secret.", summary?.overview)
     }
+
+    @Test
+    fun keepsFullNameAndNaturalOrderForSeasonFolderEpisodesWithoutSxxExx() {
+        val entries = listOf(
+            RemoteEntry("/Shows/One Piece/Season 20/wano_20.mkv", "wano_20.mkv", false, 500_000L),
+            RemoteEntry("/Shows/One Piece/Season 20/wano_2.mkv", "wano_2.mkv", false, 450_000L),
+        )
+
+        val catalog = MediaCatalogParser.parse(entries)
+
+        assertEquals(0, catalog.movies.size)
+        assertEquals(1, catalog.series.size)
+        val episodes = catalog.series.first().seasons.single().episodes
+        assertEquals(listOf("wano_2", "wano_20"), episodes.map { it.title })
+        assertEquals(listOf("wano_2.mkv", "wano_20.mkv"), episodes.map { it.fileNameHint })
+        assertEquals(listOf(2, 20), episodes.map { it.episodeNumber })
+        assertEquals(20, episodes.first().seasonNumber)
+    }
 }

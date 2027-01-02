@@ -57,7 +57,88 @@ data class CatalogEpisode(
     val lastModifiedEpochMs: Long = 0L,
     val etag: String? = null,
     val sidecars: List<SubtitleSidecar> = emptyList(),
-)
+) {
+    val fileStem: String?
+        get() = fileNameHint
+            ?.replace('\\', '/')
+            ?.substringAfterLast('/')
+            ?.substringBeforeLast('.')
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    fun browseDisplayTitle(): String {
+        val primary = title.trim().ifEmpty { fileStem ?: "Episode" }
+        return if (episodeNumber > 0) "E%02d · %s".format(episodeNumber, primary) else primary
+    }
+
+    fun secondaryFileName(): String? {
+        val cleanFileName = fileNameHint
+            ?.replace('\\', '/')
+            ?.substringAfterLast('/')
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        val stem = cleanFileName.substringBeforeLast('.').trim()
+        return if (stem.isNotEmpty() && !stem.equals(title.trim(), ignoreCase = true)) {
+            cleanFileName
+        } else {
+            null
+        }
+    }
+
+    fun fullDisplayTitle(seriesName: String = seriesTitle): String {
+        val cleanSeries = seriesName.trim()
+        val cleanTitle = title.trim()
+        val code = when {
+            seasonNumber > 0 && episodeNumber > 0 -> "S%02dE%02d".format(seasonNumber, episodeNumber)
+            episodeNumber > 0 -> "E%02d".format(episodeNumber)
+            else -> null
+        }
+        val stem = fileStem
+        val epPart = when {
+            cleanTitle.isEmpty() && stem != null -> stem
+            cleanTitle.isEmpty() -> "Episode"
+            stem != null && stemAddsNewInfo(stem, cleanSeries, cleanTitle) -> "$cleanTitle ($stem)"
+            else -> cleanTitle
+        }
+        val parts = mutableListOf<String>()
+        if (cleanSeries.isNotEmpty() && !epPart.contains(cleanSeries, ignoreCase = true)) {
+            parts.add(cleanSeries)
+        }
+        if (code != null && !epPart.contains(code, ignoreCase = true)) {
+            parts.add(code)
+        }
+        parts.add(epPart)
+        return parts.joinToString(" · ")
+    }
+
+    private companion object {
+        val tokenRegex = Regex("""[a-z0-9]+""")
+        val seasonEpTokenRegex = Regex("""^s\d+e\d+$""")
+        val altEpTokenRegex = Regex("""^\d+x\d+$""")
+        val noiseTokens = setOf(
+            "2160p", "1080p", "720p", "480p",
+            "x264", "x265", "h264", "h265", "hevc",
+            "web", "dl", "webrip", "bluray", "remux", "hdr",
+            "aac", "ac3", "dts", "10bit",
+            "mkv", "mp4", "avi", "m4v", "webm", "mov", "ts",
+        )
+
+        fun stemAddsNewInfo(stem: String, seriesName: String, episodeTitle: String): Boolean {
+            val knownTokens = tokenRegex.findAll("$seriesName $episodeTitle".lowercase())
+                .map { it.value }
+                .toSet()
+            return tokenRegex.findAll(stem.lowercase())
+                .map { it.value }
+                .filterNot {
+                    it in noiseTokens ||
+                        seasonEpTokenRegex.matches(it) ||
+                        altEpTokenRegex.matches(it)
+                }
+                .any { it !in knownTokens }
+        }
+    }
+}
 
 @Serializable
 data class CatalogSeason(

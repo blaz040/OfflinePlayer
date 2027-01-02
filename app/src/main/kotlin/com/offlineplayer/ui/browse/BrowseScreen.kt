@@ -121,8 +121,16 @@ fun BrowseScreen(
         val filteredMovies = current.movies.filter {
             trimmed.isEmpty() || it.title.lowercase().contains(trimmed)
         }
-        val filteredSeries = current.series.filter {
-            trimmed.isEmpty() || it.title.lowercase().contains(trimmed)
+        val filteredSeries = current.series.filter { series ->
+            trimmed.isEmpty() ||
+                series.title.lowercase().contains(trimmed) ||
+                series.seasons.any { season ->
+                    season.title.lowercase().contains(trimmed) ||
+                        season.episodes.any { ep ->
+                            ep.title.lowercase().contains(trimmed) ||
+                                ep.fileNameHint.orEmpty().lowercase().contains(trimmed)
+                        }
+                }
         }
 
         TabRow(selectedTabIndex = tabIndex) {
@@ -236,9 +244,16 @@ fun BrowseScreen(
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
-                                                    "E%02d · %s".format(ep.episodeNumber, ep.title),
+                                                    ep.browseDisplayTitle(),
                                                     style = MaterialTheme.typography.bodyMedium,
                                                 )
+                                                ep.secondaryFileName()?.let { fileName ->
+                                                    Text(
+                                                        fileName,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
                                                 val epMeta = listOfNotNull(
                                                     formatBytes(ep.sizeBytes),
                                                     badge?.label(),
@@ -257,7 +272,7 @@ fun BrowseScreen(
                                             } else {
                                                 if (selectedId != null) {
                                                     IconButton(onClick = {
-                                                        val epLabel = "${series.title} S%02dE%02d · ${ep.title}".format(ep.seasonNumber, ep.episodeNumber)
+                                                        val epLabel = ep.fullDisplayTitle(series.title)
                                                         onStreamMedia(selectedId!!, epLabel, ep.remotePath, ep.sizeBytes)
                                                     }) {
                                                         Icon(Icons.Default.PlayArrow, contentDescription = "Watch episode now")

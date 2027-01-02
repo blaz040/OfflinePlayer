@@ -351,7 +351,11 @@ private fun LibraryPane(
 
         val q = search.trim().lowercase()
         val filtered = items.filter {
-            q.isEmpty() || it.title.lowercase().contains(q) || it.seriesTitle.orEmpty().lowercase().contains(q)
+            q.isEmpty() ||
+                it.title.lowercase().contains(q) ||
+                it.displayTitle.lowercase().contains(q) ||
+                it.seriesTitle.orEmpty().lowercase().contains(q) ||
+                it.localFilePath.replace('\\', '/').substringAfterLast('/').lowercase().contains(q)
         }
         val movies = filtered.filter { it.mediaType == MediaType.MOVIE }.sortedBy { it.title.lowercase() }
         val seriesMap = filtered.filter { it.mediaType == MediaType.EPISODE }
@@ -417,7 +421,7 @@ private fun DesktopLocalMediaCard(
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(item.title, style = MaterialTheme.typography.titleSmall)
+                Text(item.displayTitle, style = MaterialTheme.typography.titleSmall)
                 val meta = buildString {
                     append(formatBytes(item.sizeBytes))
                     if (item.subtitlePaths.isNotEmpty()) append(" · ${item.subtitlePaths.size} sub")
@@ -536,7 +540,17 @@ private fun BrowsePane(
 
         val q = search.trim().lowercase()
         val filteredMovies = current.movies.filter { q.isEmpty() || it.title.lowercase().contains(q) }
-        val filteredSeries = current.series.filter { q.isEmpty() || it.title.lowercase().contains(q) }
+        val filteredSeries = current.series.filter { series ->
+            q.isEmpty() ||
+                series.title.lowercase().contains(q) ||
+                series.seasons.any { season ->
+                    season.title.lowercase().contains(q) ||
+                        season.episodes.any { ep ->
+                            ep.title.lowercase().contains(q) ||
+                                ep.fileNameHint.orEmpty().lowercase().contains(q)
+                        }
+                }
+        }
 
         TabRow(selectedTabIndex = tabIndex) {
             Tab(selected = tabIndex == 0, onClick = { tabIndex = 0 }, text = { Text("Movies (${filteredMovies.size})") })
@@ -646,7 +660,14 @@ private fun BrowsePane(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Column(modifier = Modifier.weight(1f)) {
-                                                Text("E%02d · %s".format(ep.episodeNumber, ep.title), style = MaterialTheme.typography.bodyMedium)
+                                                Text(ep.browseDisplayTitle(), style = MaterialTheme.typography.bodyMedium)
+                                                ep.secondaryFileName()?.let { fileName ->
+                                                    Text(
+                                                        fileName,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
                                                 val stateLabel = when {
                                                     offline != null -> "Offline"
                                                     task?.status == DownloadStatus.DOWNLOADING -> "${(task.progressFraction * 100).toInt()}%"
@@ -668,7 +689,7 @@ private fun BrowsePane(
                                             } else {
                                                 selectedId?.let { srvId ->
                                                     IconButton(onClick = {
-                                                        val hint = ep.fileNameHint ?: "${series.title}_S%02dE%02d.mkv".format(ep.seasonNumber, ep.episodeNumber)
+                                                        val hint = ep.fileNameHint ?: "${ep.fullDisplayTitle(series.title)}.mkv"
                                                         onStream(srvId, ep.remotePath, ep.sizeBytes, hint)
                                                     }) {
                                                         Icon(Icons.Default.PlayArrow, contentDescription = "Stream episode")
@@ -794,6 +815,14 @@ private fun SyncPane(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(task.title, style = MaterialTheme.typography.titleSmall)
+                                val subtitle = task.subtitle
+                                if (!subtitle.isNullOrBlank() && !task.title.contains(subtitle, ignoreCase = true)) {
+                                    Text(
+                                        subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 val detail = buildString {
                                     append(task.status.name)
                                     if (task.totalBytes > 0L) append(" · ${formatBytes(task.downloadedBytes)} / ${formatBytes(task.totalBytes)}")

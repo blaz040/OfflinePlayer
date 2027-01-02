@@ -1,41 +1,40 @@
 ---
-updated: 2026-12-30T20:05:00Z
+updated: 2027-01-02T09:30:00Z
 machine: pharloom
 branch: master
-commit: v0.3.2
+commit: v0.3.3
 overall_status: done
-active_phase: Release v0.3.2 (Jellyfin HTTP 400 Fix + Desktop In-App Updater)
+active_phase: Release v0.3.3 (Full Series & Episode Names Everywhere)
 ---
 
 # Swarm Status
 
 ## Current Goal
 
-Ship `v0.3.2` combining:
-1. Fix for the HTTP `400` error when connecting to Jellyfin (PC & Android) via `HttpEndpointResolver`, `/Users/Me` → `/Users` API-key fallback, blank-username validation, and server error body snippets.
-2. Desktop (Linux & Windows) in-app version display and GitHub Releases updater (`DesktopUpdater`, `DesktopAppUpdateCard`, self-apply atomic swap on Linux / `msiexec` launch on Windows, 12h throttle).
+Ensure series episodes always display their full name and original filename (e.g. `wano_20` / `wano_20.mkv`) across Browse, Search, Download Queue, Notifications, Offline Library, and Player on both Android and Desktop (Linux & Windows).
 
 ## Next Exact Step
 
-Install or update Android via **Sync → Check for Updates** and Desktop Linux via `offlineplayer` (already updated locally) or `curl -fsSL https://raw.githubusercontent.com/blaz040/OfflinePlayer/master/scripts/install-linux.sh | bash` once the `v0.3.2` GitHub Actions runs complete.
+Install or update Android via **Sync → Check for Updates** and Desktop Linux via `offlineplayer` (already updated locally) or `curl -fsSL https://raw.githubusercontent.com/blaz040/OfflinePlayer/master/scripts/install-linux.sh | bash` once the `v0.3.3` GitHub Actions runs complete.
 
 ## Agent Swarm Status
 
 | Agent / Role | Model | Status | Branch / Worktree | Owned Files | Current Task | Last Checkpoint | Next Action |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| jellyfin-400-fix | Orchestrator (Neon) | done | master | `:core:protocols`, `:desktop`, `:app` | `HttpEndpointResolver`, `/Users` API-key fallback, 400 error body diagnostics, 7 new tests | 30/30 tests pass; Linux & APK rebuilt | Shipped in `v0.3.2` |
-| desktop-updater | Execution | done | master | `:desktop`, `.gitignore`, docs | `offlineplayer-version.properties`, `DesktopUpdater`, `DesktopAppUpdateCard`, 4 new tests | 34/34 tests pass; Linux reinstalled | Published in `v0.3.2` |
+| episode-full-names | Execution | done | master | `:core:model`, `:core:protocols`, `:core:sync`, `:app`, `:desktop`, docs | Shared `CatalogEpisode` & `LocalMediaItem` display helpers, `SeasonId` grouping, natural sorting, queue/UI/search fixes, unit tests | Pending `v0.3.3` verification | Shipped in `v0.3.3` |
+| desktop-updater | Execution | done | master | `:desktop`, `.gitignore`, docs | `offlineplayer-version.properties`, `DesktopUpdater`, `DesktopAppUpdateCard`, 4 new tests | `3629174` (`v0.3.2`) | Done |
+| jellyfin-400-fix | Orchestrator (Neon) | done | master | `:core:protocols`, `:desktop`, `:app` | `HttpEndpointResolver`, `/Users` API-key fallback, 400 error body diagnostics, 7 new tests | `3629174` (`v0.3.2`) | Done |
 | queue-cleanup-v0.3.1 | Orchestrator (Neon) | done | master | Android & Desktop sync | Auto-remove completed downloads from queue | `a793ea0` | Done |
 
 ## Completed Milestones
 
+- [x] **v0.3.3 (`versionCode = 6`)**:
+  - Added `CatalogEpisode.fileStem`, `browseDisplayTitle()`, `secondaryFileName()`, `fullDisplayTitle()`, and `LocalMediaItem.displayTitle` (recovers names for legacy `· S01E00` downloads)
+  - Updated `MediaCatalogParser` to populate `fileNameHint`, keep unnumbered `Season XX` folder episodes under Series with exact stem (e.g. `wano_20`), and sort naturally (`wano_2` before `wano_20`)
+  - Updated `JellyfinSourceProvider` to group episodes by `SeasonId` (falling back to `parentIndexNumber`), sort naturally, and keep original filenames in `fileNameHint`
+  - Preserved full episode names in `DownloadQueueManager`, `DesktopSyncEngine`, notifications, Browse search & rows, Queue cards, Offline Library search & cards, and Player titles
 - [x] **v0.3.2 (`versionCode = 5`)**:
-  - Added `HttpEndpointResolver` (`resolveOrigin` + `resolveBaseUrl`) handling pasted `https://` / `http://` URLs, explicit ports, and reverse-proxy subpaths without sending plain HTTP to HTTPS or duplicating ports
-  - Updated `JellyfinSourceProvider` to fall back from `GET /Users/Me` to `GET /Users` when using static Dashboard API keys (fixes HTTP `400`), validate blank username when no token is given, send `Accept: application/json`, and include the target URL + response snippet on non-2xx errors
-  - Updated `WebDavSourceProvider` to reuse `HttpEndpointResolver`
-  - Added Desktop in-app updater (`DesktopUpdater.kt`, `DesktopAppInfo` from generated `offlineplayer-version.properties`, `DesktopVersionComparator`, `DesktopReleaseParser`, `DesktopAppUpdateCard` in `SyncPane`, rail version label, dismissible update banner, `DesktopUpdaterTest`)
-  - Linux self-update copies staged files onto the install filesystem before atomic swap and relaunches; Windows launches downloaded `.msi` via `msiexec /i` and exits cleanly
-  - Ignored `.kotlin/` in `.gitignore`
+  - Fixed Jellyfin HTTP 400 errors and added Desktop (Linux & Windows) in-app updater
 
 ## Open Blockers and Decisions
 
