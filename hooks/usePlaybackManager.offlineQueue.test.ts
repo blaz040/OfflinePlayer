@@ -1,7 +1,11 @@
 import { renderHook } from "@testing-library/react-native";
 import { JELLYFIN_TICKS_PER_SECOND } from "@/constants/Jellyfin";
 import { clearMmkv } from "@/test-utils/mmkv";
-import { getOfflineProgress } from "@/utils/offlineProgressQueue";
+import {
+  getOfflinePlayedMarks,
+  getOfflineProgress,
+  markOfflinePlayedMark,
+} from "@/utils/offlineProgressQueue";
 import { usePlaybackManager } from "./usePlaybackManager";
 
 const RUNTIME = 100 * JELLYFIN_TICKS_PER_SECOND;
@@ -222,4 +226,33 @@ describe("usePlaybackManager and the offline progress queue", () => {
       });
     },
   );
+
+  it("queues played and unplayed marks for non-downloaded items while offline", async () => {
+    mockIsConnected = false;
+
+    await (await manager()).markItemPlayed("remote-ep-1");
+    expect(getOfflinePlayedMarks("alice")["remote-ep-1"]?.played).toBe(true);
+    expect(mockMarkPlayed).not.toHaveBeenCalled();
+
+    await (await manager()).markItemUnplayed("remote-ep-1");
+    expect(getOfflinePlayedMarks("alice")["remote-ep-1"]?.played).toBe(false);
+    expect(mockMarkUnplayed).not.toHaveBeenCalled();
+  });
+
+  it("clears a queued offline played mark once an online mark succeeds", async () => {
+    markOfflinePlayedMark(
+      "alice",
+      "remote-ep-1",
+      true,
+      "2026-11-01T10:00:00.000Z",
+    );
+
+    await (await manager()).markItemUnplayed("remote-ep-1");
+
+    expect(mockMarkUnplayed).toHaveBeenCalledWith({
+      itemId: "remote-ep-1",
+      userId: "alice",
+    });
+    expect(getOfflinePlayedMarks("alice")).toEqual({});
+  });
 });

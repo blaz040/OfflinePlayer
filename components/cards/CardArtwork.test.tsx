@@ -63,4 +63,36 @@ describe("CardArtwork corner badge", () => {
     // The unplayed count keeps the corner.
     expect(screen.getByText("3")).toBeTruthy();
   });
+
+  test("shows watched checkmark badge and tint when played", async () => {
+    await renderArtwork({ played: true });
+
+    expect(screen.getByTestId("card-watched-tint")).toBeTruthy();
+    expect(screen.getByTestId("card-watched-badge")).toBeTruthy();
+    expect(screen.getByLabelText("item_card.watched")).toBeTruthy();
+  });
+
+  test("keeps LIVE and custom badgeLabel ahead of the watched badge", async () => {
+    const view = await renderArtwork({ played: true, live: true });
+    expect(screen.getByText("player.live")).toBeTruthy();
+    expect(screen.queryByTestId("card-watched-badge")).toBeNull();
+
+    await view.rerender(
+      <CardArtwork
+        card={{ id: "card-1", title: "Card", played: true, badgeLabel: "2/4" }}
+        width={200}
+        height={112}
+        cornerRadius={14}
+      />,
+    );
+    expect(screen.getByText("2/4")).toBeTruthy();
+    expect(screen.queryByTestId("card-watched-badge")).toBeNull();
+  });
+
+  test("hides watched badge and tint when not played", async () => {
+    await renderArtwork({ played: false, unwatched: true });
+
+    expect(screen.queryByTestId("card-watched-tint")).toBeNull();
+    expect(screen.queryByTestId("card-watched-badge")).toBeNull();
+  });
 });

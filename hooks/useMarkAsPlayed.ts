@@ -17,6 +17,7 @@ export const useMarkAsPlayed = (items: BaseItemDto[]) => {
       lightHapticFeedback();
 
       const itemIds = items.map((item) => item.Id).filter(Boolean) as string[];
+      const itemIdSet = new Set(itemIds);
 
       const previousQueriesByItemId = itemIds.map((itemId) => ({
         itemId,
@@ -24,6 +25,11 @@ export const useMarkAsPlayed = (items: BaseItemDto[]) => {
           queryKey: ["item", itemId],
         }),
       }));
+
+      const listQueryPrefixes = [["episodes"], ["seasonEpisodes"]] as const;
+      const previousListQueries = listQueryPrefixes.flatMap((queryKey) =>
+        queryClient.getQueriesData<BaseItemDto[] | null>({ queryKey }),
+      );
 
       for (const itemId of itemIds) {
         queryClient.setQueriesData<BaseItemDto | null | undefined>(
@@ -40,6 +46,31 @@ export const useMarkAsPlayed = (items: BaseItemDto[]) => {
                 PlayedPercentage: 0,
               },
             };
+          },
+        );
+      }
+
+      for (const queryKey of listQueryPrefixes) {
+        queryClient.setQueriesData<BaseItemDto[] | null | undefined>(
+          { queryKey },
+          (old) => {
+            if (!Array.isArray(old)) return old;
+            let changed = false;
+            const next = old.map((entry) => {
+              if (!entry?.Id || !itemIdSet.has(entry.Id)) return entry;
+              changed = true;
+              return {
+                ...entry,
+                UserData: {
+                  Key: "",
+                  ...entry.UserData,
+                  Played: played,
+                  PlaybackPositionTicks: 0,
+                  PlayedPercentage: 0,
+                },
+              };
+            });
+            return changed ? next : old;
           },
         );
       }
@@ -63,6 +94,9 @@ export const useMarkAsPlayed = (items: BaseItemDto[]) => {
           for (const [queryKey, data] of queries) {
             queryClient.setQueryData(queryKey, data);
           }
+        }
+        for (const [queryKey, data] of previousListQueries) {
+          queryClient.setQueryData(queryKey, data);
         }
       } finally {
         await invalidatePlaybackProgressCache();

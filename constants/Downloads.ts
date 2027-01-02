@@ -49,6 +49,18 @@ export const OFFLINE_PROGRESS_PENDING_KEY = "offlineProgressPending";
 // settles would otherwise keep the sync off until the app restarts (hooks/useOfflineProgressSync.ts).
 export const OFFLINE_PROGRESS_SYNC_TIMEOUT_MS = 60_000;
 
+// Storage key of played/unplayed marks toggled while the server could not be reached
+// for items without a local download record, per user (utils/offlineProgressQueue.ts).
+export const OFFLINE_PLAYED_MARKS_PENDING_KEY = "offlinePlayedMarksPending";
+
+// Maximum number of downloaded item IDs fetched in a single batch when pulling server
+// watched/progress state into local downloads (hooks/useTwoWaySync.ts).
+export const DOWNLOAD_SYNC_BATCH_SIZE = 50;
+
+// Minimum interval between automatic background server-to-download watched-state pulls
+// on app foreground, avoiding redundant network wakeups on rapid app switches.
+export const DOWNLOAD_PULL_MIN_INTERVAL_MS = 60_000;
+
 // What the speed on a download card is averaged over. Progress comes in bursts, so a window much
 // shorter than this reads a lull as a collapse, and a longer one is slow to show a real change.
 export const DOWNLOAD_SPEED_WINDOW_MS = 15_000;

@@ -3,6 +3,7 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client/models";
 import { Image } from "expo-image";
 import type React from "react";
 import { Fragment, type ReactNode, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { AwardsBadge } from "@/components/AwardsBadge";
 import { Image as ServerImage } from "@/components/common/ServerImage";
@@ -39,6 +40,7 @@ export const ItemHeader: React.FC<Props> = ({
   years,
 }) => {
   const router = useRouter();
+  const { t } = useTranslation();
   // A logo that does not load leaves the name.
   const [failedLogo, setFailedLogo] = useState<string | null>(null);
   // A low, wide logo would leave a gap in a box as high as the highest.
@@ -143,6 +145,39 @@ export const ItemHeader: React.FC<Props> = ({
         ) : null}
       </View>
       <AwardsBadge item={item} plain />
+      {(item.Type === "Movie" ||
+        item.Type === "Episode" ||
+        item.Type === "Series") &&
+      item.UserData?.Played === true ? (
+        <View
+          testID='item-header-watched-badge'
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 4,
+            marginTop: 6,
+            paddingHorizontal: 8,
+            paddingVertical: 2,
+            borderRadius: 999,
+            backgroundColor: Colors.successSubtle,
+          }}
+        >
+          <Ionicons
+            name='checkmark-circle'
+            size={13}
+            color={Colors.successLight}
+          />
+          <Text
+            style={{
+              fontSize: 12,
+              fontWeight: "600",
+              color: Colors.successLight,
+            }}
+          >
+            {t("item_card.watched")}
+          </Text>
+        </View>
+      ) : null}
     </View>
   );
 };

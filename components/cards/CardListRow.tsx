@@ -1,3 +1,5 @@
+import { Ionicons } from "@expo/vector-icons";
+import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
@@ -31,6 +33,7 @@ export const CardListRow: React.FC<Props> = ({
   onPress,
   onLongPress,
 }) => {
+  const { t } = useTranslation();
   const layout = CARD_LAYOUTS[kind];
   const width = layout.cardWidth;
   const height = width / (card.aspectRatio ?? layout.aspectRatio);
@@ -52,7 +55,14 @@ export const CardListRow: React.FC<Props> = ({
         />
 
         <View style={{ flex: 1, marginLeft: layout.spacing }}>
-          <Text numberOfLines={2} style={{ fontSize: 14, fontWeight: "600" }}>
+          <Text
+            numberOfLines={2}
+            style={{
+              fontSize: 14,
+              fontWeight: "600",
+              ...(card.played ? { color: Colors.foregroundMuted } : null),
+            }}
+          >
             {card.title}
           </Text>
           {Boolean(card.subtitle) && (
@@ -70,6 +80,37 @@ export const CardListRow: React.FC<Props> = ({
             >
               {card.detail}
             </Text>
+          )}
+          {card.played && (
+            <View
+              testID='row-watched-pill'
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                alignSelf: "flex-start",
+                gap: 4,
+                marginTop: 4,
+                paddingHorizontal: 6,
+                paddingVertical: 2,
+                borderRadius: 999,
+                backgroundColor: Colors.successSubtle,
+              }}
+            >
+              <Ionicons
+                name='checkmark-circle'
+                size={12}
+                color={Colors.successLight}
+              />
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "600",
+                  color: Colors.successLight,
+                }}
+              >
+                {t("item_card.watched")}
+              </Text>
+            </View>
           )}
         </View>
 

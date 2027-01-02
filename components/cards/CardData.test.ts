@@ -412,3 +412,21 @@ describe("a photo in a landscape row", () => {
     );
   });
 });
+
+describe("buildItemCards played flag", () => {
+  test.each([
+    ["Movie", true, true],
+    ["Movie", false, false],
+    ["Episode", true, true],
+    ["Episode", false, false],
+    ["Series", true, true],
+    ["Series", false, false],
+    ["MusicAlbum", true, false],
+  ] as const)("%s with Played=%s sets played=%s", (Type, Played, expected) => {
+    const [card] = buildItemCards(
+      [{ Id: "item-1", Type, UserData: { Key: "", Played } }],
+      { api, kind: "portrait" },
+    );
+    expect(card.played).toBe(expected);
+  });
+});

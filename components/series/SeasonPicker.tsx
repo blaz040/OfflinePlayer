@@ -28,6 +28,7 @@ import {
 } from "@/utils/seasonSelection";
 import { plainText } from "@/utils/textTools";
 import { runtimeTicksToSeconds } from "@/utils/time";
+import { buildDownloadedCards } from "../cards/adapters/downloads";
 import { buildItemCards, type CardData } from "../cards/CardData";
 import { CardListRow } from "../cards/CardListRow";
 import { CardPill } from "../cards/CardPill";
@@ -192,16 +193,19 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
   // The shared card, plus the runtime line a season list wants. Episodes here
   // keep their own still rather than the series poster.
   const episodeCards = useMemo(() => {
-    const base = buildItemCards(episodes ?? [], {
-      api,
-      kind: "rowWide",
-      useEpisodePoster: true,
-    });
+    const base =
+      isOffline && !api
+        ? buildDownloadedCards(episodes ?? [])
+        : buildItemCards(episodes ?? [], {
+            api,
+            kind: "rowWide",
+            useEpisodePoster: true,
+          });
     return base.map((card) => ({
       ...card,
       detail: runtimeTicksToSeconds(episodeById.get(card.id)?.RunTimeTicks),
     }));
-  }, [episodes, api, episodeById]);
+  }, [episodes, api, episodeById, isOffline]);
 
   const { cards, handlePress, handleLongPress, actionSheet } =
     useItemCardBehavior({
@@ -262,19 +266,23 @@ export const SeasonPicker: React.FC<Props> = ({ item, initialSeasonIndex }) => {
             }));
           }}
         />
-        {episodes?.length && !isOffline ? (
+        {episodes?.length ? (
           <View className='flex flex-row items-center' style={{ gap: 8 }}>
-            <DownloadItems
-              // What was picked in the sheet was picked for one season.
-              key={selectedSeasonId}
-              title={t("item_card.download.download_season")}
-              className='ml-2'
-              items={episodes || []}
-              MissingDownloadIconComponent={SeasonDownloadIcon}
-              DownloadedIconComponent={SeasonDownloadedIcon}
-            />
+            {!isOffline && (
+              <DownloadItems
+                // What was picked in the sheet was picked for one season.
+                key={selectedSeasonId}
+                title={t("item_card.download.download_season")}
+                className='ml-2'
+                items={episodes || []}
+                MissingDownloadIconComponent={SeasonDownloadIcon}
+                DownloadedIconComponent={SeasonDownloadedIcon}
+              />
+            )}
             <PlayedStatus items={episodes || []} />
-            <SyncPlayQueueButton items={episodes || []} variant='icon' />
+            {!isOffline && (
+              <SyncPlayQueueButton items={episodes || []} variant='icon' />
+            )}
           </View>
         ) : null}
         {requestMore && (

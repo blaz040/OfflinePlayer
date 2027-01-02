@@ -4,7 +4,9 @@ import { OFFLINE_PROGRESS_SYNC_TIMEOUT_MS } from "@/constants/Downloads";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { logAndCaptureError } from "@/utils/log";
 import {
+  getOfflinePlayedMarks,
   getOfflineProgress,
+  markOfflinePlayedMark,
   markOfflineProgress,
 } from "@/utils/offlineProgressQueue";
 import { useOfflineProgressSync } from "./useOfflineProgressSync";
@@ -19,10 +21,18 @@ const T2 = "2026-11-05T11:00:00.000Z";
 let mockDownloaded = new Map<string, string>();
 let mockBasePath = "http://jellyfin.local";
 let mockBrokenRecord: string | undefined;
+let mockDownloadedList: { item: { Id: string } }[] = [];
 const mockSync = jest.fn<
   Promise<PlaybackSyncResult>,
   [string, { stamp?: string }?]
 >(async () => "pushed");
+const mockSyncMark = jest.fn<Promise<PlaybackSyncResult>, [string, boolean]>(
+  async () => "pushed",
+);
+const mockSyncBatch = jest.fn<
+  Promise<{ pulledCount: number; failed: boolean }>,
+  [{ excludeIds?: ReadonlySet<string> }?]
+>(async () => ({ pulledCount: 0, failed: false }));
 const mockInvalidate = jest.fn(async () => {});
 
 // The probe, replaceable by one the test settles itself.
@@ -35,6 +45,7 @@ const mockTriggerRefresh = jest.fn();
 jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({
     triggerRefresh: mockTriggerRefresh,
+    getDownloadedItems: () => mockDownloadedList,
     getDownloadedItemById: (id: string) =>
       mockBrokenRecord === id
         ? (() => {
@@ -51,7 +62,11 @@ jest.mock("@/providers/DownloadProvider", () => ({
   }),
 }));
 jest.mock("./useTwoWaySync", () => ({
-  useTwoWaySync: () => ({ syncPlaybackStateDetailed: mockSync }),
+  useTwoWaySync: () => ({
+    syncPlaybackStateDetailed: mockSync,
+    syncPlayedMarkToServer: mockSyncMark,
+    syncDownloadedUserDataFromServer: mockSyncBatch,
+  }),
 }));
 jest.mock("@/hooks/useNetworkAwareQueryClient", () => ({
   useNetworkAwareQueryClient: () => ({ invalidateQueries: mockInvalidate }),
@@ -77,11 +92,19 @@ beforeEach(() => {
     ["episode-1", T1],
     ["episode-2", T1],
   ]);
+  mockDownloadedList = [];
   mockBasePath = "http://jellyfin.local";
   mockBrokenRecord = undefined;
   mockProbe = async () => mockReachable;
   mockSync.mockReset();
   mockSync.mockImplementation(async () => "pushed");
+  mockSyncMark.mockReset();
+  mockSyncMark.mockImplementation(async () => "pushed");
+  mockSyncBatch.mockReset();
+  mockSyncBatch.mockImplementation(async () => ({
+    pulledCount: 0,
+    failed: false,
+  }));
   mockInvalidate.mockClear();
   mockTriggerRefresh.mockClear();
 });
@@ -349,5 +372,29 @@ describe("useOfflineProgressSync", () => {
       "Offline progress sync failed",
       expect.objectContaining({ message: "corrupt downloads record" }),
     );
+  });
+
+  test("pushes queued non-downloaded played marks when reconnecting", async () => {
+    markOfflinePlayedMark("alice", "remote-ep-1", true, T1);
+    mockServerConnected = true;
+    await renderHook(() => useOfflineProgressSync());
+    await flush();
+
+    expect(mockSyncMark).toHaveBeenCalledWith("remote-ep-1", true);
+    expect(getOfflinePlayedMarks("alice")).toEqual({});
+    expect(mockTriggerRefresh).toHaveBeenCalledTimes(1);
+    expect(mockInvalidate).toHaveBeenCalled();
+  });
+
+  test("pulls batched server watched updates for downloaded items on connect", async () => {
+    mockDownloadedList = [{ item: { Id: "episode-1" } }];
+    mockSyncBatch.mockResolvedValueOnce({ pulledCount: 1, failed: false });
+    mockServerConnected = true;
+    await renderHook(() => useOfflineProgressSync());
+    await flush();
+
+    expect(mockSyncBatch).toHaveBeenCalledTimes(1);
+    expect(mockTriggerRefresh).toHaveBeenCalledTimes(1);
+    expect(mockInvalidate).toHaveBeenCalled();
   });
 });

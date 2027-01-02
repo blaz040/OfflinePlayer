@@ -21,6 +21,8 @@ export type CardData = {
   imageUrl?: string | null;
   /** Watch progress in 0...1. Draws the progress bar when > 0. */
   progress?: number;
+  /** Watched movie, episode, or fully-watched aggregate — draws the green watched badge and tint. */
+  played?: boolean;
   /** Unwatched movie or episode — draws the accent dot. */
   unwatched?: boolean;
   /** Episodes left on a series/box set — draws the count badge when > 0. */
@@ -337,6 +339,9 @@ export function buildItemCards(
           });
 
     const progress = itemProgressFraction(item);
+    const played =
+      (isMovieOrEpisode(item) || isAggregate(item)) &&
+      item.UserData?.Played === true;
     // Strict === false: items without UserData (unknown state) get no dot.
     const unwatched = isMovieOrEpisode(item) && item.UserData?.Played === false;
     const unplayedCount =
@@ -350,6 +355,7 @@ export function buildItemCards(
         subtitle,
         imageUrl,
         progress,
+        played,
         unwatched,
         unplayedCount,
         live: isLiveBroadcast(item),

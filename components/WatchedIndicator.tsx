@@ -85,10 +85,20 @@ export const WatchedIndicator: React.FC<{ item: BaseItemDto }> = ({ item }) => {
   const isPlayed = item.UserData?.Played === true;
 
   if (Platform.isTV) {
-    // Fully watched → white checkmark badge (top-right)
+    // Fully watched → green checkmark badge (top-right)
     if (isPlayed && (isMovieOrEpisode || isAggregate)) {
       return (
-        <View style={[tvBadgeBase, { width: scaleSize(28) }]}>
+        <View
+          style={[
+            tvBadgeBase,
+            {
+              width: scaleSize(28),
+              backgroundColor: Colors.success,
+              borderWidth: scaleSize(2),
+              borderColor: Colors.black50,
+            },
+          ]}
+        >
           <Ionicons
             name='checkmark'
             size={scaleSize(18)}
@@ -101,7 +111,7 @@ export const WatchedIndicator: React.FC<{ item: BaseItemDto }> = ({ item }) => {
     return <UnplayedCountBadge item={item} />;
   }
 
-  // Mobile: purple corner ribbon for unwatched Movie/Episode (existing behavior)
+  // Mobile: purple corner ribbon for unwatched Movie/Episode, green checkmark when watched
   return (
     <>
       {/* Strict === false: items without UserData (unknown state) get no ribbon */}
@@ -109,10 +119,22 @@ export const WatchedIndicator: React.FC<{ item: BaseItemDto }> = ({ item }) => {
         <View className='bg-primary w-8 h-8 absolute -top-4 -right-4 rotate-45' />
       )}
 
-      {/* Fully watched Series/BoxSet → small purple checkmark */}
-      {isAggregate && isPlayed && (
-        <View style={[mobileBadgeBase, { width: 20 }]}>
-          <Ionicons name='checkmark' size={13} color={Colors.white} />
+      {/* Fully watched Movie/Episode/Series/BoxSet → green checkmark badge */}
+      {isPlayed && (isMovieOrEpisode || isAggregate) && (
+        <View
+          style={[
+            mobileBadgeBase,
+            {
+              width: 24,
+              height: 24,
+              borderRadius: 12,
+              backgroundColor: Colors.success,
+              borderWidth: 1.5,
+              borderColor: Colors.black50,
+            },
+          ]}
+        >
+          <Ionicons name='checkmark' size={15} color={Colors.black} />
         </View>
       )}
 

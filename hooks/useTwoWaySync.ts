@@ -2,9 +2,13 @@ import type { BaseItemDto } from "@jellyfin/sdk/lib/generated-client";
 import { getLibraryApi, getUserDataApi } from "@jellyfin/sdk/lib/utils/api";
 import { AxiosError } from "axios";
 import { useAtomValue } from "jotai";
+import { DOWNLOAD_SYNC_BATCH_SIZE } from "@/constants/Downloads";
 import { useDownload } from "@/providers/DownloadProvider";
 import { logAndCaptureError } from "@/utils/log";
-import { isQueuedSave } from "@/utils/offlineProgressQueue";
+import {
+  hasOfflineProgressForItem,
+  isQueuedSave,
+} from "@/utils/offlineProgressQueue";
 import { apiAtom, userAtom } from "../providers/JellyfinProvider";
 import { useNetworkStatus } from "./useNetworkStatus";
 
@@ -25,7 +29,8 @@ export type PlaybackSyncResult =
 export const useTwoWaySync = () => {
   const api = useAtomValue(apiAtom);
   const user = useAtomValue(userAtom);
-  const { getDownloadedItemById, updateDownloadedItem } = useDownload();
+  const { getDownloadedItemById, getDownloadedItems, updateDownloadedItem } =
+    useDownload();
   const { isConnected } = useNetworkStatus();
 
   /**
@@ -95,8 +100,22 @@ export const useTwoWaySync = () => {
       ? new Date(remoteItem.UserData.LastPlayedDate)
       : new Date(0);
 
-    // If the remote item has been played more recently, we take the server's version as the source of truth.
-    if (remoteLastPlayed > localLastPlayed) {
+    const remotePlayed = remoteItem.UserData?.Played;
+    const playedDiffers =
+      remotePlayed !== undefined &&
+      Boolean(remotePlayed) !== Boolean(localItem.item.UserData?.Played);
+    const shouldPull =
+      remoteLastPlayed > localLastPlayed ||
+      (stamp === undefined &&
+        playedDiffers &&
+        !hasOfflineProgressForItem(itemId));
+    const shouldPush =
+      stamp !== undefined &&
+      !shouldPull &&
+      (remoteLastPlayed < localLastPlayed || playedDiffers);
+
+    // If the remote item has been played more recently (or watched state diverged), take the server's version.
+    if (shouldPull) {
       updateDownloadedItem(itemId, {
         ...localItem,
         item: {
@@ -115,8 +134,7 @@ export const useTwoWaySync = () => {
         },
       });
       return "pulled";
-    } else if (remoteLastPlayed < localLastPlayed) {
-      if (stamp === undefined) return "unchanged";
+    } else if (shouldPush) {
       // Since we're this is the source of truth, essentially need to make sure the played status matches the local item.
       try {
         await getUserDataApi(api).updateItemUserData({
@@ -146,5 +164,114 @@ export const useTwoWaySync = () => {
     return "unchanged";
   };
 
-  return { syncPlaybackStateDetailed };
+  /** Pushes a queued offline played/unplayed toggle for an item without a download record. */
+  const syncPlayedMarkToServer = async (
+    itemId: string,
+    played: boolean,
+  ): Promise<PlaybackSyncResult> => {
+    if (!api || !user || !isConnected) return "failed";
+    try {
+      const userDataApi = getUserDataApi(api);
+      if (played) {
+        await userDataApi.markPlayedItem({ itemId, userId: user.Id });
+      } else {
+        await userDataApi.markUnplayedItem({ itemId, userId: user.Id });
+      }
+      return "pushed";
+    } catch (error) {
+      if (error instanceof AxiosError && error.response?.status === 404) {
+        return "missing";
+      }
+      logAndCaptureError("Pushing offline played mark to server failed", error);
+      return "failed";
+    }
+  };
+
+  /** Batch-pulls watched/progress state from the server for downloaded items without queued offline edits. */
+  const syncDownloadedUserDataFromServer = async ({
+    excludeIds,
+  }: {
+    excludeIds?: ReadonlySet<string>;
+  } = {}): Promise<{ pulledCount: number; failed: boolean }> => {
+    if (!api || !user || !isConnected) {
+      return { pulledCount: 0, failed: true };
+    }
+    const downloaded = getDownloadedItems?.() ?? [];
+    const ids = [
+      ...new Set(
+        downloaded
+          .map((d) => d.item.Id)
+          .filter(
+            (id): id is string =>
+              Boolean(id) &&
+              !excludeIds?.has(id!) &&
+              !hasOfflineProgressForItem(id!),
+          ),
+      ),
+    ];
+    if (ids.length === 0) return { pulledCount: 0, failed: false };
+
+    let pulledCount = 0;
+    let failed = false;
+    for (let i = 0; i < ids.length; i += DOWNLOAD_SYNC_BATCH_SIZE) {
+      const chunk = ids.slice(i, i + DOWNLOAD_SYNC_BATCH_SIZE);
+      try {
+        const response = await getLibraryApi(api).getItems({
+          userId: user.Id,
+          ids: chunk,
+          enableUserData: true,
+        });
+        for (const remoteItem of response.data.Items ?? []) {
+          const itemId = remoteItem.Id;
+          if (!itemId || hasOfflineProgressForItem(itemId)) continue;
+          const localItem = getDownloadedItemById(itemId);
+          if (!localItem) continue;
+          const localLastPlayed = localItem.item.UserData?.LastPlayedDate
+            ? new Date(localItem.item.UserData.LastPlayedDate)
+            : new Date(0);
+          const remoteLastPlayed = remoteItem.UserData?.LastPlayedDate
+            ? new Date(remoteItem.UserData.LastPlayedDate)
+            : new Date(0);
+          const remotePlayed = remoteItem.UserData?.Played;
+          const playedDiffers =
+            remotePlayed !== undefined &&
+            Boolean(remotePlayed) !== Boolean(localItem.item.UserData?.Played);
+          if (remoteLastPlayed > localLastPlayed || playedDiffers) {
+            updateDownloadedItem(itemId, {
+              ...localItem,
+              item: {
+                ...localItem.item,
+                UserData: {
+                  Key: "",
+                  ...localItem.item.UserData,
+                  ...(remoteItem.UserData?.Key !== undefined && {
+                    Key: remoteItem.UserData.Key,
+                  }),
+                  LastPlayedDate: remoteItem.UserData?.LastPlayedDate,
+                  PlaybackPositionTicks:
+                    remoteItem.UserData?.PlaybackPositionTicks,
+                  Played: remoteItem.UserData?.Played,
+                  PlayedPercentage: remoteItem.UserData?.PlayedPercentage,
+                },
+              },
+            });
+            pulledCount += 1;
+          }
+        }
+      } catch (error) {
+        failed = true;
+        logAndCaptureError(
+          "Batch syncing downloaded item watched state failed",
+          error,
+        );
+      }
+    }
+    return { pulledCount, failed };
+  };
+
+  return {
+    syncPlaybackStateDetailed,
+    syncPlayedMarkToServer,
+    syncDownloadedUserDataFromServer,
+  };
 };

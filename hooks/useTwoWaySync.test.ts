@@ -1,23 +1,50 @@
 import { renderHook } from "@testing-library/react-native";
 import { AxiosError, type AxiosResponse } from "axios";
+import { clearMmkv } from "@/test-utils/mmkv";
+import { markOfflineProgress } from "@/utils/offlineProgressQueue";
 import { useTwoWaySync } from "./useTwoWaySync";
 
 const mockGetItem = jest.fn();
+const mockGetItems = jest.fn();
 const mockUpdateUserData = jest.fn(async () => ({}));
-type Record = { item: { Id: string; UserData: { LastPlayedDate?: string } } };
+const mockMarkPlayed = jest.fn(async () => ({}));
+const mockMarkUnplayed = jest.fn(async () => ({}));
+type Record = {
+  item: {
+    Id: string;
+    UserData: {
+      LastPlayedDate?: string;
+      Played?: boolean;
+      PlaybackPositionTicks?: number;
+      PlayedPercentage?: number;
+      Key?: string;
+    };
+  };
+};
 // The download record as the downloads database holds it now.
 let mockRecord: Record = { item: { Id: "episode-1", UserData: {} } };
-const mockUpdateDownloaded = jest.fn((_id: string, next: Record) => {
-  mockRecord = next;
+let mockRecords: Record[] = [];
+const mockUpdateDownloaded = jest.fn((id: string, next: Record) => {
+  if (id === "episode-1") mockRecord = next;
+  mockRecords = mockRecords.map((r) => (r.item.Id === id ? next : r));
 });
 
 jest.mock("@jellyfin/sdk/lib/utils/api", () => ({
-  getLibraryApi: () => ({ getItem: mockGetItem }),
-  getUserDataApi: () => ({ updateItemUserData: mockUpdateUserData }),
+  getLibraryApi: () => ({ getItem: mockGetItem, getItems: mockGetItems }),
+  getUserDataApi: () => ({
+    updateItemUserData: mockUpdateUserData,
+    markPlayedItem: mockMarkPlayed,
+    markUnplayedItem: mockMarkUnplayed,
+  }),
 }));
 jest.mock("@/providers/DownloadProvider", () => ({
   useDownload: () => ({
-    getDownloadedItemById: () => mockRecord,
+    getDownloadedItemById: (id: string) =>
+      mockRecords.length > 0
+        ? mockRecords.find((r) => r.item.Id === id)
+        : mockRecord,
+    getDownloadedItems: () =>
+      mockRecords.length > 0 ? mockRecords : [mockRecord],
     updateDownloadedItem: mockUpdateDownloaded,
   }),
 }));
@@ -52,9 +79,16 @@ const withLastPlayed = (stamp: string): Record => ({
 });
 
 beforeEach(() => {
+  clearMmkv();
   mockRecord = { item: { Id: "episode-1", UserData: {} } };
+  mockRecords = [];
   mockGetItem.mockReset();
+  mockGetItems.mockReset();
   mockUpdateUserData.mockClear();
+  mockMarkPlayed.mockReset();
+  mockMarkPlayed.mockImplementation(async () => ({}));
+  mockMarkUnplayed.mockReset();
+  mockMarkUnplayed.mockImplementation(async () => ({}));
   mockUpdateDownloaded.mockClear();
 });
 
@@ -142,5 +176,126 @@ describe("useTwoWaySync", () => {
     });
 
     expect(await sync({ stamp: T1 })).toBe("pulled");
+  });
+
+  test("pulls server-marked watched state even without LastPlayedDate", async () => {
+    mockRecord = { item: { Id: "episode-1", UserData: { Played: false } } };
+    mockGetItem.mockResolvedValueOnce({
+      data: { Id: "episode-1", UserData: { Played: true } },
+    });
+
+    expect(await sync()).toBe("pulled");
+    expect(mockRecord.item.UserData.Played).toBe(true);
+  });
+
+  test("pulls server-marked unwatched state when server cleared LastPlayedDate", async () => {
+    mockRecord = {
+      item: {
+        Id: "episode-1",
+        UserData: { Played: true, LastPlayedDate: T2 },
+      },
+    };
+    mockGetItem.mockResolvedValueOnce({
+      data: { Id: "episode-1", UserData: { Played: false } },
+    });
+
+    expect(await sync()).toBe("pulled");
+    expect(mockRecord.item.UserData.Played).toBe(false);
+    expect(mockRecord.item.UserData.LastPlayedDate).toBeUndefined();
+  });
+
+  test("does not clobber another user's queued offline progress when pulling", async () => {
+    markOfflineProgress("bob", "episode-1", T2);
+    mockRecord = {
+      item: {
+        Id: "episode-1",
+        UserData: { Played: true, LastPlayedDate: T2 },
+      },
+    };
+    mockGetItem.mockResolvedValueOnce({
+      data: { Id: "episode-1", UserData: { Played: false } },
+    });
+
+    expect(await sync()).toBe("unchanged");
+    expect(mockUpdateDownloaded).not.toHaveBeenCalled();
+  });
+
+  test("pushes queued local mark when timestamps match and Played differs", async () => {
+    mockRecord = {
+      item: {
+        Id: "episode-1",
+        UserData: { Played: true, LastPlayedDate: T2 },
+      },
+    };
+    mockGetItem.mockResolvedValueOnce({
+      data: {
+        Id: "episode-1",
+        UserData: { Played: false, LastPlayedDate: T2 },
+      },
+    });
+
+    expect(await sync({ stamp: T2 })).toBe("pushed");
+    expect(mockUpdateUserData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        updateUserItemDataDto: expect.objectContaining({
+          Played: true,
+          LastPlayedDate: T2,
+        }),
+      }),
+    );
+  });
+
+  test("syncPlayedMarkToServer calls markPlayedItem, markUnplayedItem, and handles 404", async () => {
+    const { result } = await renderHook(() => useTwoWaySync());
+
+    expect(await result.current.syncPlayedMarkToServer("ep-1", true)).toBe(
+      "pushed",
+    );
+    expect(mockMarkPlayed).toHaveBeenCalledWith({
+      itemId: "ep-1",
+      userId: "alice",
+    });
+
+    expect(await result.current.syncPlayedMarkToServer("ep-2", false)).toBe(
+      "pushed",
+    );
+    expect(mockMarkUnplayed).toHaveBeenCalledWith({
+      itemId: "ep-2",
+      userId: "alice",
+    });
+
+    mockMarkPlayed.mockRejectedValueOnce(failWith(404));
+    expect(await result.current.syncPlayedMarkToServer("ep-3", true)).toBe(
+      "missing",
+    );
+  });
+
+  test("syncDownloadedUserDataFromServer batches items and skips queued items", async () => {
+    mockRecords = [
+      { item: { Id: "ep-1", UserData: { Played: false } } },
+      { item: { Id: "ep-2", UserData: { Played: false } } },
+      { item: { Id: "ep-3", UserData: { Played: true, LastPlayedDate: T1 } } },
+    ];
+    markOfflineProgress("bob", "ep-2", T2);
+    mockGetItems.mockResolvedValueOnce({
+      data: {
+        Items: [
+          { Id: "ep-1", UserData: { Played: true } },
+          { Id: "ep-3", UserData: { Played: true, LastPlayedDate: T1 } },
+        ],
+      },
+    });
+
+    const { result } = await renderHook(() => useTwoWaySync());
+    const outcome = await result.current.syncDownloadedUserDataFromServer();
+
+    expect(outcome).toEqual({ pulledCount: 1, failed: false });
+    expect(mockGetItems).toHaveBeenCalledWith({
+      userId: "alice",
+      ids: ["ep-1", "ep-3"],
+      enableUserData: true,
+    });
+    expect(mockRecords[0].item.UserData.Played).toBe(true);
+    expect(mockRecords[1].item.UserData.Played).toBe(false);
   });
 });

@@ -122,4 +122,21 @@ describe("ItemHeader", () => {
     expect(StyleSheet.flatten(logo.props.style).opacity).toBe(0);
     expect(screen.queryByText("A Movie")).toBeNull();
   });
+
+  test("shows a watched pill when a movie, episode, or series is played", async () => {
+    const view = await render(
+      <ItemHeader item={{ ...MOVIE, UserData: { Key: "", Played: true } }} />,
+    );
+    expect(screen.getByTestId("item-header-watched-badge")).toBeTruthy();
+
+    await view.rerender(
+      <ItemHeader item={{ ...EPISODE, UserData: { Key: "", Played: true } }} />,
+    );
+    expect(screen.getByTestId("item-header-watched-badge")).toBeTruthy();
+
+    await view.rerender(
+      <ItemHeader item={{ ...MOVIE, UserData: { Key: "", Played: false } }} />,
+    );
+    expect(screen.queryByTestId("item-header-watched-badge")).toBeNull();
+  });
 });

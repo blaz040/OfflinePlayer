@@ -17,7 +17,9 @@ import { shuffleQueueAtom } from "@/utils/atoms/shuffleQueue";
 import { markExpectedError } from "@/utils/errors";
 import { writeErrorLog } from "@/utils/log";
 import {
+  clearOfflinePlayedMarkForItem,
   isQueuedSave,
+  markOfflinePlayedMark,
   markOfflineProgress,
 } from "@/utils/offlineProgressQueue";
 import { useNetworkStatus } from "./useNetworkStatus";
@@ -112,8 +114,12 @@ export const usePlaybackManager = ({
   const shuffleQueue = useAtomValue(shuffleQueueAtom);
   const { isConnected, serverConnected } = useNetworkStatus();
   const queryClient = useQueryClient();
-  const { getDownloadedItemById, updateDownloadedItem, getDownloadedItems } =
-    useDownload();
+  const {
+    getDownloadedItemById,
+    updateDownloadedItem,
+    getDownloadedItems,
+    triggerRefresh,
+  } = useDownload();
 
   /** Whether the device is online. actually it's connected to the internet. */
   const isOnline = isConnected;
@@ -137,6 +143,7 @@ export const usePlaybackManager = ({
   /** Puts back the record a mark was written over, on the open pages too. */
   const takeBackMark = (itemId: string, before: DownloadedItem) => {
     saveDownload(itemId, before);
+    triggerRefresh?.();
     queryClient.invalidateQueries({ queryKey: ["item", itemId] });
     queryClient.invalidateQueries({ queryKey: ["episodes"] });
   };
@@ -397,9 +404,21 @@ export const usePlaybackManager = ({
       if (isSaved && user?.Id && (!isOnline || serverConnected !== true)) {
         isQueued = queueForSync(user.Id, itemId, lastPlayed);
       }
+      if (isSaved) triggerRefresh?.();
       // Force invalidate queries so they refetch from updated local database
       queryClient.invalidateQueries({ queryKey: ["item", itemId] });
       queryClient.invalidateQueries({ queryKey: ["episodes"] });
+    } else if (user?.Id && (!isOnline || serverConnected !== true)) {
+      const userId = user.Id;
+      const savedMark = tryToSave(itemId, () =>
+        markOfflinePlayedMark(userId, itemId, true, lastPlayed),
+      );
+      if (!savedMark) {
+        throw markExpectedError(
+          new Error("Could not save the played mark offline"),
+        );
+      }
+      return;
     }
 
     // Handle remote state update if online
@@ -409,6 +428,12 @@ export const usePlaybackManager = ({
           itemId,
           userId: user.Id,
         });
+        const userId = user.Id;
+        if (userId) {
+          tryToSave(itemId, () =>
+            clearOfflinePlayedMarkForItem(userId, itemId),
+          );
+        }
       } catch (error) {
         // The download keeps the mark: queue it for the offline sync, or take
         // it back when nothing would ever send it. A newer save is left alone.
@@ -471,9 +496,21 @@ export const usePlaybackManager = ({
       if (isSaved && user?.Id && (!isOnline || serverConnected !== true)) {
         isQueued = queueForSync(user.Id, itemId, lastPlayed);
       }
+      if (isSaved) triggerRefresh?.();
       // Force invalidate queries so they refetch from updated local database
       queryClient.invalidateQueries({ queryKey: ["item", itemId] });
       queryClient.invalidateQueries({ queryKey: ["episodes"] });
+    } else if (user?.Id && (!isOnline || serverConnected !== true)) {
+      const userId = user.Id;
+      const savedMark = tryToSave(itemId, () =>
+        markOfflinePlayedMark(userId, itemId, false, lastPlayed),
+      );
+      if (!savedMark) {
+        throw markExpectedError(
+          new Error("Could not save the unplayed mark offline"),
+        );
+      }
+      return;
     }
 
     // Handle remote state update if online
@@ -483,6 +520,12 @@ export const usePlaybackManager = ({
           itemId,
           userId: user.Id,
         });
+        const userId = user.Id;
+        if (userId) {
+          tryToSave(itemId, () =>
+            clearOfflinePlayedMarkForItem(userId, itemId),
+          );
+        }
       } catch (error) {
         // The download keeps the mark: queue it for the offline sync, or take
         // it back when nothing would ever send it. A newer save is left alone.

@@ -1,6 +1,8 @@
+import { Ionicons } from "@expo/vector-icons";
 import { LinearGradient } from "expo-linear-gradient";
 import isEqual from "lodash/isEqual";
 import { memo, useCallback } from "react";
+import { useTranslation } from "react-i18next";
 import { TouchableOpacity, View } from "react-native";
 import { Text } from "@/components/common/Text";
 import { Colors } from "@/constants/Colors";
@@ -42,6 +44,7 @@ const CardComponent: React.FC<CardProps> = ({
   onPress,
   onLongPress,
 }) => {
+  const { t } = useTranslation();
   const layout = CARD_LAYOUTS[kind];
   const cardWidth = width ?? layout.cardWidth;
   const height = cardWidth / (card.aspectRatio ?? layout.aspectRatio);
@@ -119,17 +122,50 @@ const CardComponent: React.FC<CardProps> = ({
             >
               <Text
                 numberOfLines={1}
-                style={{ fontSize: 13, fontWeight: "600" }}
+                style={{
+                  fontSize: 13,
+                  fontWeight: "600",
+                  ...(card.played ? { color: Colors.foregroundSoft } : null),
+                }}
               >
                 {card.title}
               </Text>
-              {Boolean(card.subtitle) && (
-                <Text
-                  numberOfLines={1}
-                  style={{ fontSize: 11, color: Colors.foregroundSoft }}
+              {card.played ? (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 3,
+                  }}
                 >
-                  {card.subtitle}
-                </Text>
+                  <Ionicons
+                    name='checkmark-circle'
+                    size={11}
+                    color={Colors.successLight}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: "600",
+                      color: Colors.successLight,
+                      flexShrink: 1,
+                    }}
+                  >
+                    {card.subtitle
+                      ? `${t("item_card.watched")} · ${card.subtitle}`
+                      : t("item_card.watched")}
+                  </Text>
+                </View>
+              ) : (
+                Boolean(card.subtitle) && (
+                  <Text
+                    numberOfLines={1}
+                    style={{ fontSize: 11, color: Colors.foregroundSoft }}
+                  >
+                    {card.subtitle}
+                  </Text>
+                )
               )}
               {progressBar}
             </View>
@@ -142,17 +178,47 @@ const CardComponent: React.FC<CardProps> = ({
           {progressBar}
           <Text
             numberOfLines={2}
-            style={{ fontSize: 13, fontWeight: "600", marginTop: 2 }}
+            style={{
+              fontSize: 13,
+              fontWeight: "600",
+              marginTop: 2,
+              ...(card.played ? { color: Colors.foregroundMuted } : null),
+            }}
           >
             {card.title}
           </Text>
-          {Boolean(card.subtitle) && (
-            <Text
-              numberOfLines={1}
-              style={{ fontSize: 11, color: Colors.foregroundSoft }}
+          {card.played ? (
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 3 }}
             >
-              {card.subtitle}
-            </Text>
+              <Ionicons
+                name='checkmark-circle'
+                size={11}
+                color={Colors.successLight}
+              />
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontSize: 11,
+                  fontWeight: "600",
+                  color: Colors.successLight,
+                  flexShrink: 1,
+                }}
+              >
+                {card.subtitle
+                  ? `${t("item_card.watched")} · ${card.subtitle}`
+                  : t("item_card.watched")}
+              </Text>
+            </View>
+          ) : (
+            Boolean(card.subtitle) && (
+              <Text
+                numberOfLines={1}
+                style={{ fontSize: 11, color: Colors.foregroundSoft }}
+              >
+                {card.subtitle}
+              </Text>
+            )
           )}
           {Boolean(card.detail) && (
             <Text

@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import { View } from "react-native";
 import { Image } from "@/components/common/ServerImage";
@@ -51,8 +52,8 @@ export const CardArtwork: React.FC<Props> = ({
         height,
         borderRadius: cornerRadius,
         overflow: "hidden",
-        borderWidth: 0.5,
-        borderColor: Colors.white10,
+        borderWidth: card.played ? 1.5 : 0.5,
+        borderColor: card.played ? Colors.success : Colors.white10,
         // A reused cell drops the previous artwork, and the new one fades in
         // over this rather than over the screen behind the card.
         backgroundColor: Colors.surface,
@@ -69,6 +70,21 @@ export const CardArtwork: React.FC<Props> = ({
           style={{ width: "100%", height: "100%" }}
         />
       ) : null}
+
+      {card.played && (
+        <View
+          pointerEvents='none'
+          testID='card-watched-tint'
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: Colors.black30,
+          }}
+        />
+      )}
 
       {overlay}
 
@@ -113,6 +129,26 @@ export const CardArtwork: React.FC<Props> = ({
           >
             {badgeLabel}
           </Text>
+        </View>
+      ) : card.played ? (
+        <View
+          testID='card-watched-badge'
+          accessibilityLabel={t("item_card.watched")}
+          style={{
+            position: "absolute",
+            top: 6,
+            right: 6,
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            borderWidth: 1.5,
+            borderColor: Colors.black50,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: Colors.success,
+          }}
+        >
+          <Ionicons name='checkmark' size={15} color={Colors.black} />
         </View>
       ) : (
         card.unwatched && (

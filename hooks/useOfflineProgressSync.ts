@@ -1,6 +1,9 @@
 import { useAtomValue } from "jotai";
 import { useEffect, useRef } from "react";
-import { OFFLINE_PROGRESS_SYNC_TIMEOUT_MS } from "@/constants/Downloads";
+import {
+  DOWNLOAD_PULL_MIN_INTERVAL_MS,
+  OFFLINE_PROGRESS_SYNC_TIMEOUT_MS,
+} from "@/constants/Downloads";
 import { PLAYBACK_PROGRESS_QUERY_KEYS } from "@/constants/Playback";
 import { useNetworkAwareQueryClient } from "@/hooks/useNetworkAwareQueryClient";
 import { useDownload } from "@/providers/DownloadProvider";
@@ -11,9 +14,12 @@ import {
 import { apiAtom, userAtom } from "@/utils/atoms/api";
 import { logAndCaptureError, writeToLog } from "@/utils/log";
 import {
+  clearOfflinePlayedMarks,
   clearOfflineProgress,
+  getOfflinePlayedMarks,
   getOfflineProgress,
   isQueuedSave,
+  type OfflinePlayedMarks,
   type OfflineProgress,
 } from "@/utils/offlineProgressQueue";
 import { onAppForeground } from "@/utils/onAppForeground";
@@ -38,8 +44,13 @@ export function useOfflineProgressSync() {
   const { serverConnected } = useNetworkStatus();
   const api = useAtomValue(apiAtom);
   const userId = useAtomValue(userAtom)?.Id;
-  const { getDownloadedItemById, triggerRefresh } = useDownload();
-  const { syncPlaybackStateDetailed } = useTwoWaySync();
+  const { getDownloadedItemById, getDownloadedItems, triggerRefresh } =
+    useDownload();
+  const {
+    syncPlaybackStateDetailed,
+    syncPlayedMarkToServer,
+    syncDownloadedUserDataFromServer,
+  } = useTwoWaySync();
   const queryClient = useNetworkAwareQueryClient();
 
   // The sync reads the api, the user and the connection when it runs, so
@@ -49,7 +60,10 @@ export function useOfflineProgressSync() {
     userId,
     serverConnected,
     getDownloadedItemById,
+    getDownloadedItems,
     syncPlaybackStateDetailed,
+    syncPlayedMarkToServer,
+    syncDownloadedUserDataFromServer,
     queryClient,
     triggerRefresh,
   });
@@ -58,12 +72,17 @@ export function useOfflineProgressSync() {
     userId,
     serverConnected,
     getDownloadedItemById,
+    getDownloadedItems,
     syncPlaybackStateDetailed,
+    syncPlayedMarkToServer,
+    syncDownloadedUserDataFromServer,
     queryClient,
     triggerRefresh,
   };
 
   const runningRef = useRef(false);
+  const lastDownloadPullRef = useRef(0);
+  const lastPulledContextRef = useRef("");
   // A trigger that arrived mid-run, and whether it asked to probe.
   const rerunRef = useRef<{ probe: boolean } | null>(null);
   const syncRef = useRef<(probe?: boolean) => void>(() => {});
@@ -88,11 +107,32 @@ export function useOfflineProgressSync() {
     const user = current.userId;
     const queued = getOfflineProgress(user);
     const ids = Object.keys(queued);
-    if (ids.length === 0) return;
-    writeToLog("DEBUG", `Offline progress sync: ${ids.length} queued`);
+    const queuedMarks = getOfflinePlayedMarks(user);
+    const markIds = Object.keys(queuedMarks);
+    const contextKey = `${user}|${current.api?.basePath ?? ""}|${current.serverConnected}`;
+    const contextChanged = contextKey !== lastPulledContextRef.current;
+    const hasDownloads = (current.getDownloadedItems?.()?.length ?? 0) > 0;
+    const shouldPullDownloads =
+      hasDownloads &&
+      typeof current.syncDownloadedUserDataFromServer === "function" &&
+      (contextChanged ||
+        ids.length > 0 ||
+        markIds.length > 0 ||
+        Date.now() - lastDownloadPullRef.current >=
+          DOWNLOAD_PULL_MIN_INTERVAL_MS);
+
+    if (ids.length === 0 && markIds.length === 0 && !shouldPullDownloads) {
+      return;
+    }
+    writeToLog(
+      "DEBUG",
+      `Offline progress sync: ${ids.length} progress, ${markIds.length} marks, pullDownloads=${shouldPullDownloads}`,
+    );
 
     const only = (keep: string[]): OfflineProgress =>
       Object.fromEntries(keep.map((id) => [id, queued[id]]));
+    const onlyMarks = (keep: string[]): OfflinePlayedMarks =>
+      Object.fromEntries(keep.map((id) => [id, queuedMarks[id]]));
 
     runningRef.current = true;
     const run = async () => {
@@ -109,7 +149,9 @@ export function useOfflineProgressSync() {
       });
       const items = ids.filter((id) => !stale.includes(id));
       if (stale.length > 0) clearOfflineProgress(user, only(stale));
-      if (items.length === 0) return;
+      if (items.length === 0 && markIds.length === 0 && !shouldPullDownloads) {
+        return;
+      }
 
       // serverConnected starts out true before anything was probed.
       if (!(await checkApiReachable(current.api?.basePath))) {
@@ -122,36 +164,83 @@ export function useOfflineProgressSync() {
       // Signed out or switched while the probe was out: not this user's turn.
       if (fresh.userId !== user) return;
 
-      const results = await Promise.allSettled(
-        items.map((id) =>
-          fresh.syncPlaybackStateDetailed(id, { stamp: queued[id] }),
-        ),
-      );
-      const outcome = (i: number) => {
-        const result = results[i];
-        return result.status === "fulfilled" ? result.value : "failed";
-      };
-      // Reconciled, whichever side won, or gone from the server, leaves the
-      // queue; a failed one stays for the next attempt. Progress saved again
-      // during the sync stays too (clearOfflineProgress compares).
-      clearOfflineProgress(
-        user,
-        only(items.filter((_, i) => outcome(i) !== "failed")),
-      );
+      let totalChanged = 0;
 
-      const count = (result: string) =>
-        items.filter((_, i) => outcome(i) === result).length;
-      const pushed = count("pushed");
-      writeToLog(
-        "DEBUG",
-        `Offline progress sync: ${items.map((_, i) => outcome(i)).join(", ")}`,
-      );
-      if (pushed > 0) {
-        writeToLog("INFO", `Synced offline progress of ${pushed} item(s)`);
+      if (items.length > 0) {
+        const results = await Promise.allSettled(
+          items.map((id) =>
+            fresh.syncPlaybackStateDetailed(id, { stamp: queued[id] }),
+          ),
+        );
+        const outcome = (i: number) => {
+          const result = results[i];
+          return result.status === "fulfilled" ? result.value : "failed";
+        };
+        // Reconciled, whichever side won, or gone from the server, leaves the
+        // queue; a failed one stays for the next attempt. Progress saved again
+        // during the sync stays too (clearOfflineProgress compares).
+        clearOfflineProgress(
+          user,
+          only(items.filter((_, i) => outcome(i) !== "failed")),
+        );
+
+        const count = (result: string) =>
+          items.filter((_, i) => outcome(i) === result).length;
+        const pushed = count("pushed");
+        const pulled = count("pulled");
+        totalChanged += pushed + pulled;
+        writeToLog(
+          "DEBUG",
+          `Offline progress sync: ${items.map((_, i) => outcome(i)).join(", ")}`,
+        );
+        if (pushed > 0) {
+          writeToLog("INFO", `Synced offline progress of ${pushed} item(s)`);
+        }
       }
+
+      if (
+        markIds.length > 0 &&
+        typeof fresh.syncPlayedMarkToServer === "function"
+      ) {
+        const markResults = await Promise.allSettled(
+          markIds.map((id) =>
+            fresh.syncPlayedMarkToServer!(id, queuedMarks[id].played),
+          ),
+        );
+        const markOutcome = (i: number) => {
+          const result = markResults[i];
+          return result.status === "fulfilled" ? result.value : "failed";
+        };
+        clearOfflinePlayedMarks(
+          user,
+          onlyMarks(markIds.filter((_, i) => markOutcome(i) !== "failed")),
+        );
+        const pushedMarks = markIds.filter(
+          (_, i) => markOutcome(i) === "pushed",
+        ).length;
+        totalChanged += pushedMarks;
+        if (pushedMarks > 0) {
+          writeToLog("INFO", `Synced ${pushedMarks} offline played mark(s)`);
+        }
+      }
+
+      if (
+        shouldPullDownloads &&
+        typeof fresh.syncDownloadedUserDataFromServer === "function"
+      ) {
+        const batch = await fresh.syncDownloadedUserDataFromServer({
+          excludeIds: new Set(items),
+        });
+        totalChanged += batch.pulledCount;
+        if (!batch.failed) {
+          lastDownloadPullRef.current = Date.now();
+          lastPulledContextRef.current = contextKey;
+        }
+      }
+
       // A pull rewrote the downloaded record: cached pages show the old one,
       // and the downloads views read the records directly.
-      if (pushed + count("pulled") === 0) return;
+      if (totalChanged === 0) return;
       fresh.triggerRefresh();
       await Promise.all(
         PLAYBACK_PROGRESS_QUERY_KEYS.map((queryKey) =>

@@ -1,4 +1,7 @@
-import { OFFLINE_PROGRESS_PENDING_KEY } from "@/constants/Downloads";
+import {
+  OFFLINE_PLAYED_MARKS_PENDING_KEY,
+  OFFLINE_PROGRESS_PENDING_KEY,
+} from "@/constants/Downloads";
 import { storage } from "@/utils/mmkv";
 
 /**
@@ -97,4 +100,109 @@ export const clearOfflineProgress = (
   }
   pending[userId] = items;
   write(pending);
+};
+
+/** Whether any account on the device currently has offline progress queued for [itemId]. */
+export const hasOfflineProgressForItem = (itemId: string): boolean => {
+  const pending = read();
+  return Object.values(pending).some((items) => itemId in items);
+};
+
+export interface OfflinePlayedMark {
+  played: boolean;
+  updatedAt: string;
+}
+
+export type OfflinePlayedMarks = Record<string, OfflinePlayedMark>;
+type PendingMarksByUser = Record<string, OfflinePlayedMarks>;
+
+const isPlayedMark = (value: unknown): value is OfflinePlayedMark =>
+  !!value &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  typeof (value as OfflinePlayedMark).played === "boolean" &&
+  typeof (value as OfflinePlayedMark).updatedAt === "string";
+
+const isPlayedMarksRecord = (value: unknown): value is OfflinePlayedMarks =>
+  !!value &&
+  typeof value === "object" &&
+  !Array.isArray(value) &&
+  Object.values(value).every(isPlayedMark);
+
+const readMarks = (): PendingMarksByUser => {
+  const raw = storage.getString(OFFLINE_PLAYED_MARKS_PENDING_KEY);
+  if (!raw) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return {};
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    return {};
+  }
+  const pending: PendingMarksByUser = {};
+  for (const [userId, items] of Object.entries(parsed)) {
+    if (isPlayedMarksRecord(items)) pending[userId] = items;
+  }
+  return pending;
+};
+
+const writeMarks = (pending: PendingMarksByUser) => {
+  const users = Object.keys(pending).filter(
+    (id) => Object.keys(pending[id]).length > 0,
+  );
+  if (users.length === 0) {
+    storage.remove(OFFLINE_PLAYED_MARKS_PENDING_KEY);
+    return;
+  }
+  storage.set(
+    OFFLINE_PLAYED_MARKS_PENDING_KEY,
+    JSON.stringify(Object.fromEntries(users.map((id) => [id, pending[id]]))),
+  );
+};
+
+/** Queues a played/unplayed mark for an item without a local download record. */
+export const markOfflinePlayedMark = (
+  userId: string,
+  itemId: string,
+  played: boolean,
+  updatedAt: string,
+) => {
+  const pending = readMarks();
+  pending[userId] = { ...pending[userId], [itemId]: { played, updatedAt } };
+  writeMarks(pending);
+};
+
+export const getOfflinePlayedMarks = (userId: string): OfflinePlayedMarks =>
+  readMarks()[userId] ?? {};
+
+/**
+ * Removes the given marks, each only while its timestamp matches what was read:
+ * a mark toggled again during sync stays queued for the next run.
+ */
+export const clearOfflinePlayedMarks = (
+  userId: string,
+  entries: OfflinePlayedMarks,
+) => {
+  const pending = readMarks();
+  const items = { ...pending[userId] };
+  for (const [itemId, entry] of Object.entries(entries)) {
+    if (items[itemId]?.updatedAt === entry.updatedAt) delete items[itemId];
+  }
+  pending[userId] = items;
+  writeMarks(pending);
+};
+
+export const clearOfflinePlayedMarkForItem = (
+  userId: string,
+  itemId: string,
+) => {
+  const pending = readMarks();
+  const items = pending[userId];
+  if (!items || !(itemId in items)) return;
+  const next = { ...items };
+  delete next[itemId];
+  pending[userId] = next;
+  writeMarks(pending);
 };

@@ -21,9 +21,13 @@ const localArtwork = (id?: string | null): string | undefined => {
  * still come from `cardSubtitle`, so a downloaded episode reads exactly like
  * the same episode online.
  */
+const isMovieOrEpisode = (item: BaseItemDto) =>
+  item.Type === "Movie" || item.Type === "Episode";
+
 export function buildDownloadedCards(items: BaseItemDto[]): CardData[] {
   return items.flatMap((item) => {
     if (!item.Id) return [];
+    const watchable = isMovieOrEpisode(item);
     return [
       {
         id: item.Id,
@@ -31,6 +35,8 @@ export function buildDownloadedCards(items: BaseItemDto[]): CardData[] {
         subtitle: cardSubtitle(item),
         imageUrl: localArtwork(item.Id),
         progress: itemProgressFraction(item),
+        played: watchable && item.UserData?.Played === true,
+        unwatched: watchable && item.UserData?.Played === false,
       },
     ];
   });
@@ -46,13 +52,24 @@ export function buildSeriesGroupCards(groups: BaseItemDto[][]): CardData[] {
     const first = episodes[0];
     const seriesId = first?.SeriesId;
     if (!seriesId) return [];
+    const watchedCount = episodes.filter(
+      (e) => e.UserData?.Played === true,
+    ).length;
+    const allWatched = episodes.length > 0 && watchedCount === episodes.length;
     return [
       {
         id: seriesId,
         title: first.SeriesName ?? "",
         subtitle: first.ProductionYear ? String(first.ProductionYear) : null,
         imageUrl: localArtwork(seriesId),
-        badgeLabel: String(episodes.length),
+        played: allWatched,
+        badgeLabel: allWatched
+          ? null
+          : watchedCount > 0
+            ? `${watchedCount}/${episodes.length}`
+            : String(episodes.length),
+        progress:
+          !allWatched && watchedCount > 0 ? watchedCount / episodes.length : 0,
       },
     ];
   });

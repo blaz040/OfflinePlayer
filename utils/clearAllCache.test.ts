@@ -8,6 +8,7 @@ import {
   DOWNLOAD_VIDEO_CARRIED_KEY,
   DOWNLOAD_VIDEO_SETTLED_KEY,
   LEGACY_DOWNLOADS_KEY,
+  OFFLINE_PLAYED_MARKS_PENDING_KEY,
 } from "@/constants/Downloads";
 import { clearMmkv } from "@/test-utils/mmkv";
 import { clearAllCache } from "@/utils/clearAllCache";
@@ -73,6 +74,7 @@ const KEPT = [
   `${DOWNLOAD_REQUEST_KEY_PREFIX}movie:item`,
   `${DOWNLOAD_STORE_KEY_PREFIX}added later`,
   "offlineProgressPending",
+  OFFLINE_PLAYED_MARKS_PENDING_KEY,
   "audio_storage.v1.json",
   "audiobooks.progress.v1",
   "logs",
